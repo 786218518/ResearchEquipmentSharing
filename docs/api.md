@@ -19,6 +19,40 @@
 - **校区**：`北辰校区` / `红桥校区`。
 - **bookingCount 口径**：计入有效占用与已完成预约（`PENDING`、`APPROVED`、`COMPLETED`）。
 
+## 公开只读助手（仅本地可行性原型）
+
+隔离分支试验，未正式接入或部署。按 [交接文档](handoff.md) 第 2 节启动内存 H2 测试后端，保持三个 AI 变量未设置。另开 PowerShell，在确认隔离后试用：
+
+```powershell
+$root = 'http://127.0.0.1:18080/api'
+$check = Invoke-RestMethod "$root/_test/isolation"
+if (-not $check.isolated -or $check.database -ne 'h2-mem') { throw '请检查隔离环境' }
+$body = @{question='PCR仪明天上午有空吗？'} | ConvertTo-Json
+Invoke-RestMethod "$root/assistant/ask" -Method Post -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) | ConvertTo-Json -Depth 5
+```
+
+`POST /api/assistant/ask` 无需登录。请求 `{"question":"这台明天上午有空吗？","instrumentId":11}`。问题为去除首尾空白后 1～300 字符的字符串。可选正整数 `instrumentId` 用于详情页未指名设备的追问。参数无效返回 `400 {"message":"..."}`。以下为 200 示例（日期和时段仅示意）：
+
+```json
+{
+  "answer": "2026-12-28上午的空闲开始时间如下，请以提交时的状态为准。",
+  "mode": "local",
+  "instruments": [{
+    "id": 11, "name": "实时荧光定量PCR仪", "model": "CFX Opus 96",
+    "campus": "北辰校区", "location": "生命科学楼 B110", "status": "AVAILABLE",
+    "date": "2026-12-28", "availableStarts": ["08:00", "09:00", "10:00", "11:00"]
+  }],
+  "links": [{"label": "仪器预约", "path": "/instruments"}]
+}
+```
+
+- `answer` 按纯文本展示，两数组始终存在。链接由后端固定为 `/instruments`、`/guide`、`/news`、`/workspace/user`，工作台仍需登录。前端仅导航至受信本地路由。
+- 按已审核公开目录匹配名称、常用别名、型号、分类、校区和地点，最多返回 5 台。支持“扫描电镜在哪儿？”“明天北辰校区有哪些显微镜可约？”以及今天、后天、YYYY-MM-DD、上午（12 点前）、下午（12 点起）。未指定日期的空闲查询默认今天。一次查询一天，范围为北京时间今天至 +29 天。维护中（`MAINTENANCE`）无空闲时段。`AVAILABLE` 仅指设备状态。日期为 null 表示未查时段，有日期且开始时间为空表示所查范围无可用时段。
+- “最近有哪些公告？”显示最新三条标题。预约、取消、评价流程可问答。仅支持有限关键词和单一意图，不查询私人记录，不代办操作。目录和时段沿用本地服务，原型在内存中过滤候选设备，正式库、真实设备资料和图片仍待对接。
+- `local` 为本地结果。缺少任一配置时完全本地运行。可选服务端环境变量 `AI_BASE_URL`（受信 HTTPS 基址，含服务商要求的版本前缀，自动追加 `/chat/completions`）、`AI_MODEL`、`AI_API_KEY` 必须全部配置。密钥仅放服务端环境，禁止写入前端、仓库或日志。
+- `ai` 仅表示兼容模型从两条已审核的流程答复中选择一条。只发送固定主题、简短或详细偏好及候选答案，不发送问题原文、登录令牌、设备或个人记录。模型无法更改事实、卡片和链接。无重定向，连接限 2 秒，总等待限 4 秒，输出限 8 token，响应体上限 16 KiB。超时、429、服务异常或非法输出均返回 `fallback` 和本地答复。未实施生产限流或配额治理。
+- 在 `backend` 执行 `.\mvnw.cmd test package`。测试仅用 H2 和本机环回 HTTP 模拟服务，Maven 测试进程排除上述三个环境变量。未验证真实模型厂商。
+
 ## 认证、用户与单位
 
 | 方法 | 路径 | 权限 | 请求体 | 返回 |
