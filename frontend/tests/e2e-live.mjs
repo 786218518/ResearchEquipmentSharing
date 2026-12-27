@@ -188,11 +188,11 @@ try {
   const waitForText = async (text, timeoutMs = 8000) => {
     const start = Date.now()
     while (Date.now() - start < timeoutMs) {
-      const ok = await evalJs(`document.body.innerText.includes(${JSON.stringify(text)})`)
+      const ok = await evalJs(`document.body?.innerText.includes(${JSON.stringify(text)}) ?? false`)
       if (ok) return true
       await sleep(150)
     }
-    const snapshot = await evalJs(`document.body.innerText.slice(0, 600)`)
+    const snapshot = await evalJs(`document.body?.innerText.slice(0, 600) ?? '[document.body not created yet]'`)
     throw new Error(`Timed out waiting for text "${text}". Page snapshot:\n${snapshot}`)
   }
 
@@ -212,7 +212,7 @@ try {
       enabledSlots: document.querySelectorAll('.booking-pane .slot-btn:enabled').length,
       submit: document.querySelector('.submit-action-btn')?.innerText,
       error: document.querySelector('.alert-error')?.innerText,
-      snapshot: document.body.innerText.slice(0, 500)
+      snapshot: document.body?.innerText.slice(0, 500) ?? '[document.body not created yet]'
     })`)
     throw new Error(`Timed out waiting for ${label}: ${JSON.stringify(state)}`)
   }
