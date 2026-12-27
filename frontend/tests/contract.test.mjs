@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { parseAnswer, askAssistant } from '../src/api/assistant.js'
+import { getBeijingToday } from '../src/utils/format.js'
+
 import {
   CATEGORIES,
   CATEGORY_TO_IMAGE_KEY,
@@ -69,4 +72,39 @@ test('same-origin imageUrl validator rejects cross-origin, backslash, and protoc
   assert.equal(isSafeSameOriginImageUrl('data:image/png;base64,abc'), '')
   assert.equal(isSafeSameOriginImageUrl('/equipment-images/\n123.jpg'), '')
   assert.equal(isSafeSameOriginImageUrl(''), '')
+})
+
+test('assistant sends only the trimmed question and optional id without credentials', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ answer: '结果', mode: 'ai', links: [], instruments: [] }))
+  await assert.rejects(askAssistant('   '))
+  await assert.rejects(askAssistant('a'.repeat(301)))
+  await askAssistant(' 怎么预约？ ', 1)
+  assert.equal(fetch.mock.callCount(), 1)
+  const [url, options] = fetch.mock.calls[0].arguments
+  assert.equal(url, '/api/assistant/ask')
+  assert.equal(options.method, 'POST')
+  assert.equal(options.credentials, 'omit')
+  assert.equal(options.redirect, 'error')
+  assert.equal(options.referrerPolicy, 'no-referrer')
+  assert.equal(new Headers(options.headers).has('Authorization'), false)
+  assert.deepEqual(JSON.parse(options.body), { question: '怎么预约？', instrumentId: 1 })
+})
+
+test('assistant renders only public links and bookable times on dated available instruments', () => {
+  const card = { id: 1, name: '显微镜', status: 'AVAILABLE', date: getBeijingToday(), availableStarts: ['09:00', '24:00'] }
+  const paths = ['/guide', '/instruments/3', '/news', '/workspace/admin', 'javascript:alert(1)',
+    '//evil.test', '/instruments/../login', '/guide?url=bad', 'https://evil.test']
+  const answer = {
+    answer: '结果', mode: 'local', links: paths.map(path => ({ label: path, path })),
+    instruments: [
+      { ...card, id: '../admin' }, { ...card, date: '2025-02-30' }, card,
+      { ...card, id: 2, date: null }, { ...card, id: 3, status: 'MAINTENANCE' },
+      { ...card, id: 4, availableStarts: [] }, { ...card, id: 5 }, { ...card, id: 6 }
+    ]
+  }
+  const { links, instruments } = parseAnswer(answer)
+  assert.deepEqual(links.map(link => link.path), paths.slice(0, 3))
+  assert.deepEqual(instruments.map(item => item.availableStarts), [['09:00'], [], [], [], ['09:00']])
+  assert.throws(() => parseAnswer({ ...answer, mode: 'unknown' }))
 })

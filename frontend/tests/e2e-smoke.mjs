@@ -85,6 +85,7 @@ const dayPlus2 = addDays(today, 2)
 const dayPlus3 = addDays(today, 3)
 
 const recorded = {
+  questions: [],
   categoryQueries: [],
   slotQueries: [],
   createdBodies: [],
@@ -117,6 +118,23 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname.startsWith('/api/')) {
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
+    if (pathname === '/api/assistant/ask' && req.method === 'POST') {
+      const body = await readJsonBody(req)
+      const retry = recorded.questions.at(-1)?.body.question === body.question
+      recorded.questions.push({ body, privateData: req.headers.authorization || req.headers.cookie || req.headers.referer })
+      if (body.question === '超时测试' && !retry) return // 等待前端主动中断
+      if (body.question === '重试测试' && !retry) {
+        res.statusCode = 503
+        return res.end(JSON.stringify({ message: '服务暂时不可用' }))
+      }
+      const { id, name, model, campus, location, status } = seedInstruments[0]
+      return res.end(JSON.stringify({
+        answer: retry ? '<b>测试</b>' : '北辰校区有 1 台显微镜符合条件。',
+        mode: retry ? 'fallback' : 'local',
+        instruments: [{ id, name, model, campus, location, status, date: addDays(today, 1), availableStarts: ['11:00'] }],
+        links: [{ label: '预约指南', path: '/guide' }, { label: '危险链接', path: '//invalid.test' }]
+      }))
+    }
     if (pathname === '/api/stats') {
       return res.end(JSON.stringify({
         instrumentCount: seedInstruments.length,
@@ -238,6 +256,8 @@ const browser = spawn(
   browserPath,
   [
     '--headless=new',
+    '--disable-background-networking',
+    '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
     '--disable-gpu',
     '--no-first-run',
     '--no-default-browser-check',
@@ -336,6 +356,57 @@ try {
   await new Promise((r) => setTimeout(r, 1100))
   const slotText = await evalJs(`document.querySelector('.slot-grid')?.innerText || ''`)
   assert.ok(slotText.includes('15:00–16:00'), `Expected fast newer date slot 15:00–16:00 to win race, got "${slotText}"`)
+
+  const screenshots = fs.mkdtempSync(path.join(os.tmpdir(), 'res-assistant-'))
+  const waitUntil = async (expression, attempts = 80) => {
+    for (let i = 0; i < attempts; i++) {
+      await new Promise(resolve => setTimeout(resolve, 100))
+      if (await evalJs(expression)) return
+    }
+    assert.fail(expression)
+  }
+  for (const width of [1440, 390]) {
+    const mobile = width === 390
+    const entry = mobile ? '.mobile-assistant' : '.dock-assistant'
+    const capture = async step => {
+      const { data } = await send('Page.captureScreenshot', { format: 'png' })
+      fs.writeFileSync(path.join(screenshots, width + '-' + step + '.png'), Buffer.from(data, 'base64'))
+    }
+    await send('Emulation.setDeviceMetricsOverride', { width, height: mobile ? 844 : 900, deviceScaleFactor: 1, mobile })
+    await send('Page.navigate', { url: baseUrl + '/instruments' })
+    await waitUntil("location.pathname === '/instruments' && document.querySelector('.instrument-card')")
+    const open = "document.querySelector('" + entry + "').click()"
+    assert.ok(await evalJs("document.querySelector('" + entry + "').offsetWidth > 0"))
+    await capture('entry')
+    await evalJs(open)
+    await waitUntil("document.querySelector('dialog[open] .example')")
+    await capture('questions')
+    await evalJs("document.querySelector('.example').click()")
+    await waitUntil("document.querySelector('dialog .slots a')")
+    assert.deepEqual(recorded.questions.at(-1).body, { question: '明天北辰校区有哪些显微镜可约？' })
+    assert.equal(await evalJs("document.querySelector('dialog nav').innerText"), '预约指南')
+    assert.ok(await evalJs("document.querySelector('dialog').getBoundingClientRect().right <= innerWidth"))
+    await capture('result')
+    await evalJs("document.querySelector('dialog .slots a').click()")
+    await waitUntil("location.pathname === '/instruments/1' && document.querySelector('.booking-pane')?.offsetHeight > 0")
+    assert.equal(await evalJs("document.querySelector('#booking-date').value"), addDays(today, 1))
+    await evalJs(open)
+    const question = mobile ? '重试测试' : '超时测试'
+    await evalJs(`const field = document.querySelector('dialog input'); field.value = ' ${question} '; field.dispatchEvent(new Event('input'))`)
+    await evalJs("document.querySelector('dialog form button').click()")
+    await waitUntil("document.querySelector('dialog .retry')", 200)
+    assert.match(await evalJs("document.querySelector('dialog [role=alert]').innerText"), mobile ? /服务暂时不可用/ : /查询超时/)
+    await capture('error')
+    await evalJs("document.querySelector('dialog .retry').click()")
+    await waitUntil("document.querySelector('dialog .source')?.innerText.includes('本地结果')")
+    assert.equal(await evalJs("document.querySelector('dialog .answer').innerText"), '<b>测试</b>')
+    assert.deepEqual(recorded.questions.at(-1).body, { question, instrumentId: 1 })
+    assert.ok(recorded.questions.every(q => !q.privateData))
+    await evalJs("document.querySelector('dialog header button').click()")
+    await waitUntil("!document.querySelector('dialog[open]')")
+  }
+  await send('Emulation.clearDeviceMetricsOverride')
+  console.log('Assistant screenshots', screenshots)
 
   // 3. Unit workspace edit echoes Chinese category and saves Chinese category + English imageKey
   await send('Page.navigate', { url: `${baseUrl}/login` })

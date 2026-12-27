@@ -769,6 +769,9 @@ async function loadDetail() {
     instrument.value = null
   } finally {
     loading.value = false
+    if (route.query.focus === 'schedule' && route.query.tab === 'booking') {
+      await jumpToBookingTab()
+    }
   }
 }
 
