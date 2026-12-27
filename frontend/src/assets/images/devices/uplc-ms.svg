@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f0f9ff"/>
+      <stop offset="100%" stop-color="#d4ebfa"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg)"/>
+  <ellipse cx="200" cy="252" rx="145" ry="13" fill="#b4d2e8" opacity="0.5"/>
+  <!-- UPLC stack -->
+  <rect x="74" y="72" width="110" height="38" rx="4" fill="#ffffff" stroke="#3c7ca8" stroke-width="2"/>
+  <rect x="74" y="114" width="110" height="38" rx="4" fill="#ffffff" stroke="#3c7ca8" stroke-width="2"/>
+  <rect x="74" y="156" width="110" height="42" rx="4" fill="#ffffff" stroke="#3c7ca8" stroke-width="2"/>
+  <rect x="74" y="202" width="110" height="40" rx="4" fill="#ffffff" stroke="#3c7ca8" stroke-width="2"/>
+  <!-- Solvent bottles on top -->
+  <rect x="92" y="48" width="20" height="24" rx="3" fill="#93c5fd"/>
+  <rect x="120" y="48" width="20" height="24" rx="3" fill="#7dd3fc"/>
+  <rect x="148" y="48" width="20" height="24" rx="3" fill="#6ee7b7"/>
+  <!-- Stack status strips -->
+  <rect x="86" y="86" width="52" height="10" rx="2" fill="#e0f2fe"/>
+  <circle cx="164" cy="91" r="4" fill="#10b981"/>
+  <rect x="86" y="128" width="52" height="10" rx="2" fill="#e0f2fe"/>
+  <circle cx="164" cy="133" r="4" fill="#1d75e5"/>
+  <rect x="86" y="170" width="76" height="14" rx="2" fill="#dbeafe"/>
+  <rect x="86" y="216" width="76" height="12" rx="2" fill="#bae6fd"/>
+  <!-- MS box -->
+  <rect x="202" y="106" width="128" height="136" rx="7" fill="#ffffff" stroke="#3c7ca8" stroke-width="2"/>
+  <rect x="218" y="124" width="96" height="54" rx="4" fill="#0f2942"/>
+  <polyline points="224,168 238,168 244,138 250,168 264,168 270,132 276,168 292,168 298,150 306,168" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linejoin="round"/>
+  <rect x="218" y="192" width="96" height="12" rx="2" fill="#e0f2fe"/>
+  <rect x="218" y="212" width="44" height="12" rx="2" fill="#1d75e5"/>
+  <line x1="184" y1="142" x2="202" y2="142" stroke="#1e4b73" stroke-width="4"/>
+  <text x="22" y="34" font-family="Microsoft YaHei, sans-serif" font-size="13" font-weight="600" fill="#0369a1">UPLC-MS · 液质联用</text>
+</svg>

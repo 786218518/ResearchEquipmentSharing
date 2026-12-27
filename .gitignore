@@ -1,0 +1,42 @@
+# Dependencies & caches
+node_modules/
+frontend/node_modules/
+frontend/dist/
+.m2/
+.tools/
+
+# Maven / Java build artifacts
+backend/target/
+backend/*.log
+*.class
+*.jar
+!backend/.mvn/wrapper/maven-wrapper.jar
+
+# Local environment & secrets
+.env
+.env.*
+*.env.local
+backend/src/main/resources/application-local.properties
+backend/src/main/resources/application-local.yml
+
+# Local database instances & dumps
+mysql-data/
+**/mysql-data/
+*.ibd
+*.frm
+*.pid
+*.err
+*.sock
+
+# IDE & OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Logs & temp
+*.log
+tmp/
+.tmp/

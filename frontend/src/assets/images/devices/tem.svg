@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f3f5fc"/>
+      <stop offset="100%" stop-color="#dce2f5"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg)"/>
+  <ellipse cx="200" cy="256" rx="120" ry="12" fill="#bcc6e3" opacity="0.55"/>
+  <!-- Tall enclosure -->
+  <rect x="130" y="36" width="140" height="214" rx="8" fill="#ffffff" stroke="#687bb0" stroke-width="2"/>
+  <rect x="130" y="36" width="140" height="32" rx="8" fill="#2d4278"/>
+  <rect x="130" y="54" width="140" height="14" fill="#2d4278"/>
+  <!-- Inner vertical TEM column -->
+  <rect x="176" y="74" width="48" height="132" rx="5" fill="#edf1fa" stroke="#53689e" stroke-width="2"/>
+  <rect x="184" y="88" width="32" height="10" rx="2" fill="#1d75e5"/>
+  <rect x="184" y="108" width="32" height="10" rx="2" fill="#4f6cb0"/>
+  <rect x="184" y="128" width="32" height="10" rx="2" fill="#4f6cb0"/>
+  <!-- Sample rod -->
+  <line x1="110" y1="146" x2="176" y2="146" stroke="#2d4278" stroke-width="5" stroke-linecap="round"/>
+  <!-- Viewing chamber -->
+  <path d="M168 184 L232 184 L224 222 L176 222 Z" fill="#1b2b52"/>
+  <ellipse cx="200" cy="204" rx="20" ry="9" fill="#38bdf8" opacity="0.5"/>
+  <circle cx="200" cy="204" r="3" fill="#ffffff"/>
+  <rect x="150" y="232" width="100" height="10" rx="3" fill="#cbd5ec"/>
+  <text x="22" y="34" font-family="Microsoft YaHei, sans-serif" font-size="13" font-weight="600" fill="#2d4278">TEM · 透射电镜</text>
+</svg>

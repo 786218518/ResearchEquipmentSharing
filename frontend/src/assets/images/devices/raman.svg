@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f6f2fe"/>
+      <stop offset="100%" stop-color="#e3d7fb"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg)"/>
+  <ellipse cx="200" cy="248" rx="135" ry="13" fill="#c7b8e8" opacity="0.5"/>
+  <!-- Spectrometer box -->
+  <rect x="76" y="106" width="132" height="132" rx="6" fill="#ffffff" stroke="#7c5fb5" stroke-width="2"/>
+  <rect x="92" y="124" width="100" height="58" rx="4" fill="#1e1b4b"/>
+  <polyline points="100,172 118,172 126,136 134,172 150,172 158,148 166,172 184,172" fill="none" stroke="#c084fc" stroke-width="2.4" stroke-linejoin="round"/>
+  <rect x="92" y="198" width="42" height="10" rx="2" fill="#e9e0fb"/>
+  <circle cx="168" cy="203" r="6" fill="#7c3aed"/>
+  <!-- Coupled Raman microscope -->
+  <rect x="228" y="82" width="90" height="156" rx="5" fill="#ffffff" stroke="#7c5fb5" stroke-width="2"/>
+  <rect x="242" y="114" width="62" height="24" rx="3" fill="#ede9fe"/>
+  <line x1="273" y1="138" x2="273" y2="178" stroke="#7c3aed" stroke-width="2.5"/>
+  <rect x="250" y="178" width="46" height="8" rx="2" fill="#4c1d95"/>
+  <rect x="260" y="64" width="26" height="18" rx="3" fill="#4c1d95"/>
+  <line x1="208" y1="146" x2="228" y2="146" stroke="#4c1d95" stroke-width="6"/>
+  <text x="22" y="34" font-family="Microsoft YaHei, sans-serif" font-size="13" font-weight="600" fill="#5b21b6">Raman · 拉曼光谱</text>
+</svg>
