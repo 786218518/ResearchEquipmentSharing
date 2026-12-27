@@ -25,7 +25,7 @@
 
 ```powershell
 # 克隆仓库
-git clone https://github.com/YiRune/ResearchEquipmentSharing.git
+git clone https://github.com/vreacode/ResearchEquipmentSharing.git
 cd ResearchEquipmentSharing
 ```
 

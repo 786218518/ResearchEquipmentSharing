@@ -1,6 +1,6 @@
 # 团队交接文档（唯一入口）
 
-本文档是 `ResearchEquipmentSharing`（科研设备共享平台，GitHub 仓库 `YiRune/ResearchEquipmentSharing`）面向全体组员的交接入口。
+本文档是 `ResearchEquipmentSharing`（科研设备共享平台，GitHub 仓库 `vreacode/ResearchEquipmentSharing`）面向全体组员的交接入口。
 
 - 完整 REST 接口契约：[api.md](api.md)
 - 前端说明与素材来源：[../frontend/README.md](../frontend/README.md)
@@ -22,7 +22,7 @@
 ### 第 1 步：克隆仓库
 
 ```powershell
-git clone https://github.com/YiRune/ResearchEquipmentSharing.git
+git clone https://github.com/vreacode/ResearchEquipmentSharing.git
 cd ResearchEquipmentSharing
 ```
 
