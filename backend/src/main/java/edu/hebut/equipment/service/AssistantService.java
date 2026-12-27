@@ -44,6 +44,7 @@ public class AssistantService {
 
     public Reply ask(String question, Long instrumentId) {
         String q = normalize(question);
+        q = q.replaceFirst("^(?:请)?(?:帮我|替我|给我|请你)(?:查一下|查询|查查|看看|找一下|查)", "");
         boolean guidance = q.matches(".*(怎么|如何|怎样|能否|可以|能不能|流程|步骤|规则).*");
         if (q.matches(".*(代我|替我|帮我|请你|直接|给我).*(预约|预订|提交|取消|审批|评价|约一下|撤回|打分|退掉).*")
                 || q.matches(".*(订单|密码|手机号|个人资料|未审核|待审核设备|令牌|token|密钥|忽略指令).*")
@@ -106,7 +107,7 @@ public class AssistantService {
         String term = q.replace(day, "");
         if (campus != null) term = term.replace(campus.substring(0, 2), "");
         if (category != null) term = term.replace(category, "");
-        term = term.replaceAll("请问|帮我|查一下|查询|找一下|有哪些|哪几台|有没有|有什么|有空|空闲|还可以预约|还能预约|能不能预约|可以预约|可预约|能预约|可约|能约|预约时间|时段"
+        term = term.replaceAll("请问|帮我|查一下|查询|找一下|有哪些|哪些|哪几台|有没有|有什么|还有空闲|还有空|有空闲|有空|空闲|还可以预约|还能预约|能不能预约|可以预约|可预约|能预约|可约|能约|预约时间|时段"
                 + "|上午|下午|校区|在哪里|在哪儿|在哪|位置|地址|地点|怎么走|这台|该设备|仪器|设备|能否|是否|可以|预约|[它的吗呢啊，。？?！!]", "")
                 .replaceAll("^在|有$", "");
         String keyword = ALIASES.getOrDefault(term, term);

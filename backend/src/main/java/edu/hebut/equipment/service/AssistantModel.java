@@ -1,6 +1,7 @@
 package edu.hebut.equipment.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import edu.hebut.equipment.config.AppConfig;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -10,12 +11,18 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayDeque;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 
 @Component
 class AssistantModel {
@@ -25,26 +32,35 @@ class AssistantModel {
     private final String key;
     private final Duration timeout;
     private final boolean allowMock;
+    private final Clock clock;
+    private final ReentrantLock slot = new ReentrantLock();
+    private final ArrayDeque<Instant> recent = new ArrayDeque<>();
+    private final LinkedHashMap<String, Cached> cache = new LinkedHashMap<>();
+    private LocalDate budgetDay;
+    private int attempts;
+    private volatile Instant cooldownUntil = Instant.MIN;
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2))
             .followRedirects(HttpClient.Redirect.NEVER).build();
 
     @Autowired
-    AssistantModel(ObjectMapper json) {
+    AssistantModel(ObjectMapper json, Clock clock) {
         this(json, System.getenv("AI_BASE_URL"), System.getenv("AI_MODEL"), System.getenv("AI_API_KEY"),
-                Duration.ofSeconds(4), false);
+                Duration.ofSeconds(4), false, clock);
     }
 
-    AssistantModel(ObjectMapper json, String base, String model, String key, Duration timeout, boolean allowMock) {
+    AssistantModel(ObjectMapper json, String base, String model, String key, Duration timeout, boolean allowMock, Clock clock) {
         this.json = json;
         this.base = base;
         this.model = model;
         this.key = key;
         this.timeout = timeout;
         this.allowMock = allowMock;
+        this.clock = clock;
     }
 
     enum Intent { BOOK, CANCEL, RATE, NEWS, UNKNOWN }
     record Classification(Intent intent, String mode) {}
+    private record Cached(Classification result, Instant expires) {}
     private static final Classification FALLBACK = new Classification(Intent.UNKNOWN, "fallback");
     private static final List<String> DOMAIN = List.of("机器", "仪器", "设备", "申请", "时段", "机时", "平台", "实验室", "大厅");
     private static final List<String> CLUES = List.of("用完", "结束", "打分", "写评语", "留星", "计划变了", "没批",
@@ -64,38 +80,75 @@ class AssistantModel {
         if (base == null || base.isBlank() || model == null || model.isBlank() || key == null || key.isBlank()) {
             return new Classification(Intent.UNKNOWN, "local");
         }
+        // One model request at a time, without queuing servlet threads or locking local queries.
+        if (!slot.tryLock()) return FALLBACK;
         try {
-            URI uri = URI.create(base.replaceFirst("/+$", "") + "/chat/completions");
-            boolean mock = allowMock && "http".equals(uri.getScheme()) && "127.0.0.1".equals(uri.getHost());
-            if ((!mock && !"https".equals(uri.getScheme())) || uri.getHost() == null || uri.getUserInfo() != null
-                    || uri.getQuery() != null || uri.getFragment() != null || model.length() > 128) {
-                return FALLBACK;
+            String terms = "对象：" + String.join("、", domain) + "；线索：" + String.join("、", clues);
+            Instant now = clock.instant();
+            cache.values().removeIf(entry -> !now.isBefore(entry.expires()));
+            Cached hit = cache.get(terms);
+            if (hit != null) return hit.result();
+            if (!reserve(now)) return FALLBACK;
+            Classification result = request(terms);
+            if (result.intent() != Intent.UNKNOWN) {
+                if (cache.size() >= 32) cache.remove(cache.keySet().iterator().next());
+                cache.put(terms, new Cached(result, clock.instant().plusSeconds(300)));
             }
-            var messages = List.of(
-                    Map.of("role", "system", "content", "根据科研仪器平台的领域词组判断用户想了解的流程。仅输出一个标签："
-                            + "BOOK 预约，CANCEL 取消，RATE 评价，NEWS 公告。无关、歧义或信息不足输出 UNKNOWN。"),
-                    Map.of("role", "user", "content", "对象：" + String.join("、", domain) + "；线索：" + String.join("、", clues)));
-            var request = HttpRequest.newBuilder(uri).timeout(timeout)
-                    .header("Authorization", "Bearer " + key)
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(
-                            Map.of("model", model, "messages", messages, "max_tokens", 8, "temperature", 0))))
-                    .build();
-            var pending = client.sendAsync(request, info -> new LimitedBody());
-            try {
-                var response = pending.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
-                if (response.statusCode() == 200) {
-                    String choice = json.readTree(response.body()).at("/choices/0/message/content").asText("").strip();
-                    Intent intent = Intent.valueOf(choice);
-                    return intent == Intent.UNKNOWN ? FALLBACK : new Classification(intent, "ai");
-                }
-            } finally {
-                pending.cancel(true);
-            }
+            return result;
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
         } catch (Exception ignored) {
             // Provider errors, headers and response bodies must never be logged or echoed.
+        } finally {
+            slot.unlock();
+        }
+        return FALLBACK;
+    }
+
+    // Failed attempts count too. The rolling minute is independent of the Beijing day boundary.
+    private boolean reserve(Instant now) {
+        LocalDate today = now.atZone(AppConfig.BEIJING_ZONE).toLocalDate();
+        if (budgetDay == null || today.isAfter(budgetDay)) {
+            budgetDay = today;
+            attempts = 0;
+        }
+        while (!recent.isEmpty() && !recent.peekFirst().isAfter(now.minusSeconds(60))) recent.removeFirst();
+        if (now.isBefore(cooldownUntil) || recent.size() >= 5 || attempts >= 30) return false;
+        recent.addLast(now);
+        attempts++;
+        return true;
+    }
+
+    private Classification request(String terms) throws Exception {
+        URI uri = URI.create(base.replaceFirst("/+$", "") + "/chat/completions");
+        boolean mock = allowMock && "http".equals(uri.getScheme()) && "127.0.0.1".equals(uri.getHost());
+        if ((!mock && !"https".equals(uri.getScheme())) || uri.getHost() == null || uri.getUserInfo() != null
+                || uri.getQuery() != null || uri.getFragment() != null || model.length() > 128) {
+            return FALLBACK;
+        }
+        var messages = List.of(
+                Map.of("role", "system", "content", "根据科研仪器平台的领域词组判断用户想了解的流程。仅输出一个标签："
+                        + "BOOK 预约，CANCEL 取消，RATE 评价，NEWS 公告。无关、歧义或信息不足输出 UNKNOWN。"),
+                Map.of("role", "user", "content", terms));
+        var request = HttpRequest.newBuilder(uri).timeout(timeout)
+                .header("Authorization", "Bearer " + key)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(
+                        Map.of("model", model, "messages", messages, "max_tokens", 8, "temperature", 0))))
+                .build();
+        var pending = client.sendAsync(request, info -> {
+            if (info.statusCode() == 429) cooldownUntil = clock.instant().plusSeconds(60);
+            return new LimitedBody();
+        });
+        try {
+            var response = pending.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+            if (response.statusCode() == 200) {
+                String choice = json.readTree(response.body()).at("/choices/0/message/content").asText("").strip();
+                Intent intent = Intent.valueOf(choice);
+                return intent == Intent.UNKNOWN ? FALLBACK : new Classification(intent, "ai");
+            }
+        } finally {
+            pending.cancel(true);
         }
         return FALLBACK;
     }

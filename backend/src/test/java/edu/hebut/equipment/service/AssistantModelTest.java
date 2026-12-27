@@ -10,10 +10,17 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class AssistantModelTest {
     private static final String FAKE = "dummy-test-only";
@@ -21,6 +28,11 @@ class AssistantModelTest {
     private static final String CANCEL = "计划变了，还没批，能撤回申请吗？";
     private final ObjectMapper json = new ObjectMapper();
     private final AtomicInteger requests = new AtomicInteger();
+    private final Clock clock = mock(Clock.class);
+    private final ContentService content = mock(ContentService.class);
+    private final CountDownLatch entered = new CountDownLatch(1);
+    private final CountDownLatch release = new CountDownLatch(1);
+    private Instant now = Instant.parse("2026-12-27T15:50:00Z");
     private HttpServer server;
     private String base;
     private volatile String payload;
@@ -28,6 +40,7 @@ class AssistantModelTest {
 
     @BeforeEach
     void start() throws Exception {
+        when(clock.instant()).thenAnswer(call -> now);
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         base = "http://127.0.0.1:" + server.getAddress().getPort();
         server.createContext("/", exchange -> {
@@ -51,7 +64,7 @@ class AssistantModelTest {
                         case "对象：平台；线索：新动态" -> "NEWS";
                         default -> "UNKNOWN";
                     };
-                    case "/slow/chat/completions", "/quota/chat/completions", "/error/chat/completions" -> "RATE";
+                    case "/hold/chat/completions", "/slow/chat/completions", "/quota/chat/completions", "/error/chat/completions" -> "RATE";
                     case "/big/chat/completions" -> "RATE" + " ".repeat(20000);
                     default -> "<a href='https://invalid/'>" + FAKE + "</a>";
                 };
@@ -59,6 +72,14 @@ class AssistantModelTest {
                         java.util.List.of(java.util.Map.of("message", java.util.Map.of("content", choice)))));
                 exchange.getResponseHeaders().add("Location", base + "/v1/chat/completions");
                 exchange.sendResponseHeaders(status, 0);
+                if (path.startsWith("/hold/")) {
+                    entered.countDown();
+                    try {
+                        release.await(4, TimeUnit.SECONDS);
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
                 if (path.startsWith("/slow/")) {
                     try {
                         Thread.sleep(700);
@@ -79,8 +100,8 @@ class AssistantModelTest {
 
     private AssistantService service(String path, String key, boolean mock) {
         var model = new AssistantModel(json, base + path, "mock", key,
-                Duration.ofMillis(path.equals("/slow") ? 200 : 2000), mock);
-        return new AssistantService(mock(InstrumentService.class), mock(ContentService.class), model, Clock.systemUTC());
+                Duration.ofMillis(path.equals("/slow") ? 200 : 2000), mock, clock);
+        return new AssistantService(mock(InstrumentService.class), content, model, Clock.systemUTC());
     }
 
     @Test
@@ -89,7 +110,8 @@ class AssistantModelTest {
         assertThat(service("/v1", FAKE, false).ask(CANCEL, null).mode()).isEqualTo("fallback");
         var configured = service("/v1", FAKE, true);
         for (String question : new String[]{"怎么取消我的预约？", "如何预约", "如何评价", "最新公告", "天气如何", "怎么申请奖学金",
-                "帮我撤回申请", "机器用完了帮我打分", "我的令牌" + RATE, "这台仪器明天能预约吗？"}) {
+                "帮我撤回申请", "机器用完了帮我打分", "我的令牌" + RATE, "这台仪器明天能预约吗？",
+                "帮我查一下明天能预约的显微镜", "明天上午哪些仪器可以预约？", "北辰校区有哪些仪器？"}) {
             assertThat(configured.ask(question, null).mode()).as(question).isEqualTo("local");
         }
         assertThat(requests.get()).isZero();
@@ -111,6 +133,68 @@ class AssistantModelTest {
         assertThat(configured.ask("平台有什么新动态", null).links().get(0).path()).isEqualTo("/news");
         assertThat(configured.ask("机器用完", null).mode()).isEqualTo("fallback");
         assertThat(requests.get()).isEqualTo(5);
+    }
+
+    @Test
+    void onlySuccessfulIntentIsCachedAndNewsIsAlwaysFresh() {
+        var configured = service("/v1", FAKE, true);
+        assertThat(configured.ask("甲" + RATE, 1L).mode()).isEqualTo("ai");
+        assertThat(configured.ask("乙" + RATE, 11L).mode()).isEqualTo("ai");
+        assertThat(requests.get()).isOne();
+        configured.ask("平台有什么新动态", null);
+        configured.ask("请问平台有什么新动态", null);
+        verify(content, times(2)).listNews();
+        assertThat(requests.get()).isEqualTo(2);
+        now = now.plusSeconds(300);
+        assertThat(configured.ask(RATE, null).mode()).isEqualTo("ai");
+        assertThat(requests.get()).isEqualTo(3);
+    }
+
+    @Test
+    void limitsCountFailuresAndResetAtBeijingMidnight() {
+        var configured = service("/v1", FAKE, true);
+        for (int minute = 0; minute < 6; minute++) {
+            for (int i = 0; i < 5; i++) configured.ask("机器用完", null); // UNKNOWN
+            now = now.plusSeconds(59);
+            assertThat(configured.ask(RATE, null).mode()).isEqualTo("fallback");
+            assertThat(requests.get()).isEqualTo(5 * (minute + 1));
+            now = now.plusSeconds(1);
+        }
+        now = Instant.parse("2026-12-27T15:59:59Z");
+        assertThat(configured.ask(RATE, null).mode()).isEqualTo("fallback");
+        assertThat(configured.ask("如何预约", null).mode()).isEqualTo("local");
+        assertThat(requests.get()).isEqualTo(30);
+        now = now.plusSeconds(1);
+        assertThat(configured.ask(RATE, null).mode()).isEqualTo("ai");
+        assertThat(requests.get()).isEqualTo(31);
+    }
+
+    @Test
+    void quotaResponseCoolsDownAllIntents() {
+        var configured = service("/quota", FAKE, true);
+        assertThat(configured.ask(RATE, null).mode()).isEqualTo("fallback");
+        now = now.plusSeconds(59);
+        configured.ask(CANCEL, null);
+        assertThat(requests.get()).isOne();
+        now = now.plusSeconds(1);
+        configured.ask(CANCEL, null);
+        assertThat(requests.get()).isEqualTo(2);
+    }
+
+    @Test
+    void busyModelDoesNotQueueDuplicatesOrLocalQuestions() throws Exception {
+        var configured = service("/hold", FAKE, true);
+        var first = CompletableFuture.supplyAsync(() -> configured.ask(RATE, null));
+        try {
+            assertThat(entered.await(2, TimeUnit.SECONDS)).isTrue();
+            assertThat(configured.ask(RATE, null).mode()).isEqualTo("fallback");
+            assertThat(configured.ask(CANCEL, null).mode()).isEqualTo("fallback");
+            assertThat(configured.ask("如何取消预约", null).mode()).isEqualTo("local");
+        } finally {
+            release.countDown();
+        }
+        assertThat(first.get(2, TimeUnit.SECONDS).mode()).isEqualTo("ai");
+        assertThat(requests.get()).isOne();
     }
 
     @Test
