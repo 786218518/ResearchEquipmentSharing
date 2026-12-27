@@ -91,6 +91,33 @@ class AssistantIntegrationTest {
     }
 
     @Test
+    void naturalQueriesRemainReadOnly() throws Exception {
+        var microscopes = ask("帮我查一下明天能预约的显微镜").path("instruments");
+        assertThat(microscopes.size()).isEqualTo(3);
+        for (var card : microscopes) {
+            assertThat(card.path("id").asInt()).isIn(1, 2, 3);
+            assertThat(card.path("availableStarts").isEmpty()).isFalse();
+        }
+        var morning = ask("明天上午哪些仪器可以预约？").path("instruments");
+        assertThat(morning.size()).isEqualTo(5);
+        for (var card : morning) {
+            assertThat(card.path("availableStarts").isEmpty()).isFalse();
+            for (var time : card.path("availableStarts")) assertThat(time.asText()).isLessThan("12:00");
+        }
+        var campus = ask("北辰校区有哪些仪器？").path("instruments");
+        assertThat(campus.size()).isEqualTo(5);
+        for (var card : campus) assertThat(card.path("campus").asText()).isEqualTo("北辰校区");
+        String context = "这台设备还有空闲时段吗？";
+        var current = request(Map.of("question", context, "instrumentId", 11), 200);
+        assertThat(current.at("/instruments/0/id").asInt()).isEqualTo(11);
+        assertThat(current.at("/instruments/0/date").asText()).isEqualTo(LocalDate.now(AppConfig.BEIJING_ZONE).toString());
+        assertThat(request(Map.of("question", context, "instrumentId", 13), 200).path("instruments").isEmpty()).isTrue();
+        assertThat(ask("怎么预约").path("answer").asText()).contains("30 天");
+        assertThat(ask("帮我查一下我的预约").path("answer").asText()).contains("无法");
+        assertThat(ask("帮我提交明天的预约").path("answer").asText()).contains("无法");
+    }
+
+    @Test
     void localGuidance() throws Exception {
         assertThat(ask("怎么预约仪器？").path("mode").asText()).isEqualTo("local");
         assertThat(ask("怎么预约仪器？").path("answer").asText()).contains("30 天");
