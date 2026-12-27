@@ -43,23 +43,38 @@ class AssistantModel {
         this.allowMock = allowMock;
     }
 
-    record Answer(String text, String mode) {}
+    enum Intent { BOOK, CANCEL, RATE, NEWS, UNKNOWN }
+    record Classification(Intent intent, String mode) {}
+    private static final Classification FALLBACK = new Classification(Intent.UNKNOWN, "fallback");
+    private static final List<String> DOMAIN = List.of("机器", "仪器", "设备", "申请", "时段", "机时", "平台", "实验室", "大厅");
+    private static final List<String> CLUES = List.of("用完", "结束", "打分", "写评语", "留星", "计划变了", "没批",
+            "撤回", "不去了", "退掉", "想用", "占个", "排期", "排队", "怎么申请", "新消息", "新动态", "最新消息", "新发布");
 
-    // Only canonical FAQ prompts and reviewed answers cross the boundary. Never pass raw user input.
-    Answer select(String topic, String standard, String concise) {
+    // Return only literals from the whitelist, never substrings supplied by the caller.
+    private static List<String> phrases(List<String> vocabulary, String question) {
+        return vocabulary.stream().filter(question::contains)
+                .sorted(java.util.Comparator.comparingInt(question::indexOf)).toList();
+    }
+
+    Classification classify(String question) {
+        var domain = phrases(DOMAIN, question);
+        var clues = phrases(CLUES, question);
+        if (domain.isEmpty() || clues.isEmpty()) return null;
+        if (domain.equals(List.of("申请")) && !(clues.contains("没批") && clues.contains("撤回"))) return null;
         if (base == null || base.isBlank() || model == null || model.isBlank() || key == null || key.isBlank()) {
-            return new Answer(standard, "local");
+            return new Classification(Intent.UNKNOWN, "local");
         }
         try {
             URI uri = URI.create(base.replaceFirst("/+$", "") + "/chat/completions");
             boolean mock = allowMock && "http".equals(uri.getScheme()) && "127.0.0.1".equals(uri.getHost());
             if ((!mock && !"https".equals(uri.getScheme())) || uri.getHost() == null || uri.getUserInfo() != null
                     || uri.getQuery() != null || uri.getFragment() != null || model.length() > 128) {
-                return new Answer(standard, "fallback");
+                return FALLBACK;
             }
             var messages = List.of(
-                    Map.of("role", "system", "content", "为用户选择最合适的完整答复。仅输出 A 或 B。"),
-                    Map.of("role", "user", "content", topic + "\nA. " + standard + "\nB. " + concise));
+                    Map.of("role", "system", "content", "根据科研仪器平台的领域词组判断用户想了解的流程。仅输出一个标签："
+                            + "BOOK 预约，CANCEL 取消，RATE 评价，NEWS 公告。无关、歧义或信息不足输出 UNKNOWN。"),
+                    Map.of("role", "user", "content", "对象：" + String.join("、", domain) + "；线索：" + String.join("、", clues)));
             var request = HttpRequest.newBuilder(uri).timeout(timeout)
                     .header("Authorization", "Bearer " + key)
                     .header("Content-Type", "application/json")
@@ -71,8 +86,8 @@ class AssistantModel {
                 var response = pending.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
                 if (response.statusCode() == 200) {
                     String choice = json.readTree(response.body()).at("/choices/0/message/content").asText("").strip();
-                    if ("A".equals(choice)) return new Answer(standard, "ai");
-                    if ("B".equals(choice)) return new Answer(concise, "ai");
+                    Intent intent = Intent.valueOf(choice);
+                    return intent == Intent.UNKNOWN ? FALLBACK : new Classification(intent, "ai");
                 }
             } finally {
                 pending.cancel(true);
@@ -82,7 +97,7 @@ class AssistantModel {
         } catch (Exception ignored) {
             // Provider errors, headers and response bodies must never be logged or echoed.
         }
-        return new Answer(standard, "fallback");
+        return FALLBACK;
     }
 
     // Cap streamed responses even without Content-Length.
