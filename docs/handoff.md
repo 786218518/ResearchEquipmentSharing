@@ -15,13 +15,22 @@
 
 > 本机演示使用 **内存 H2 测试后端**，无需安装或启动 MySQL。
 
-## 2. 从本地源码包开始无 MySQL 演示
+## 2. 本机无 MySQL 演示
 
 以下每个终端均假设从**仓库根目录** `ResearchEquipmentSharing` 开始执行（PowerShell 语法）。
 
-### 第 1 步：解压源码，确认版本
+### 获取源码
 
-进入解压后同时包含 `backend/`、`frontend/` 和 `scripts/` 的根目录。无需重新克隆，远端 `main` 可能缺少本次助手代码。以下检查应返回 `True`。
+**第 1 步**　已有本地源码包的队友直接解压，进入同时包含 `backend/`、`frontend/` 和 `scripts/` 的根目录，无需克隆。
+
+使用 Git 的队友仅在 `feature/member2-assistant` 分支发布后才能执行以下命令。远端 `main` 可能缺少本次助手代码。
+
+```powershell
+git clone --branch feature/member2-assistant https://github.com/vreacode/ResearchEquipmentSharing.git
+cd ResearchEquipmentSharing
+```
+
+两种方式都可用以下命令确认脚本存在，预期返回 `True`。
 
 ```powershell
 Test-Path .\scripts\Start-AssistantBackend.ps1
@@ -75,7 +84,9 @@ pwsh -File .\scripts\Start-AssistantBackend.ps1 -WithAI
 1. 在终端的遮蔽提示中输入**新密钥**。不要把密钥写进命令行、聊天、日志、前端、配置文件或 Git。该操作会立即用 Bearer 认证请求 `GET https://apifuli.com/v1/models`，不跟随重定向。只列出格式安全的模型 ID。
 2. 按编号选择支持 `chat/completions` 的模型。列表可见不保证模型支持该接口或享有免费额度。只有输入大写 `YES` 确认知悉可能计费，脚本才将 `AI_BASE_URL`、`AI_MODEL`、`AI_API_KEY` 交给本次后端 Java 子进程。留空、取消或查询失败会退出，可去掉 `-WithAI` 重新启动。
 3. 试问“机器用完了去哪儿打分？”。无密钥时本地提示澄清。启用后，模糊流程问题只把固定词表命中的“机器、用完、打分”等词组用于分类，不发送问题原文、用户令牌或账号私密记录。模型只选择预约、取消、评价、公告等意图，回答和卡片来自本地。明确的仪器检索、时段查询及流程问答仍走本地。助手不读取个人预约记录，不代办操作。
-4. 真实模型尚未实测，可用模型、免费额度、计费与分类准确率待确认。后端若启用配额上限，仅作进程内保护，重启后不能沿用计数，多实例之间也不共享。请另在服务商侧核对预算，勿将本地限制当作费用保证。按 `Ctrl+C` 结束本次测试。
+4. 真实模型尚未实测，可用模型、免费额度、计费与分类准确率待确认。请在服务商侧核对预算，按 `Ctrl+C` 结束本次测试。
+
+**模型调用默认受单进程固定配额限制。** 所有访客共享额度，同一时间只允许 1 个请求，滚动 60 秒最多尝试 5 次，北京时间每天最多 30 次，失败也计数。收到 HTTP 429 后暂停调用 60 秒。成功识别的意图缓存 5 分钟，仪器和时段不缓存。本地查询和缓存命中不消耗额度。重启后计数重置，多进程不共享，费用仍以服务商账单为准。详见[助手接口说明](api.md#公开只读助手已集成可选模型)。
 
 ## 3. 测试夹具账号与三角色演示路径
 
@@ -129,7 +140,7 @@ node tests/e2e-live.mjs
 
 | 现象 | 原因与处理 |
 | --- | --- |
-| `Port 18080 was already in use` | 已有进程占用 `18080`。先停止旧终端，或指定 `$env:TEST_SERVER_PORT = "18086"` 并同步调整前端 `VITE_API_TARGET` |
+| `Port 18080 was already in use` | 运行 `pwsh -File .\scripts\Start-AssistantBackend.ps1 -Port 18086`，同步调整前端 `VITE_API_TARGET` 和联调 `E2E_API_URL` |
 | `Port 5173 was already in use` | 已有进程占用 `5173`。停止旧终端，或执行 `npx vite --port 5176 --strictPort`（同时在终端 1 的 `CORS_ALLOWED_ORIGINS` 加入新端口） |
 | 登录报 `Invalid CORS request` | 前端访问源（如 `127.0.0.1:5176`）不在后端 `CORS_ALLOWED_ORIGINS` 中，补齐环境变量并重启后端 |
 | `npm ci` 或 Vite 启动失败 | 检查 `node -v`，确认满足 Node.js `20.19+` 或 `22.12+`（建议 `24`） |
