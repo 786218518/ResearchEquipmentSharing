@@ -8,33 +8,34 @@
 
 ## 1. 环境准备
 
-- **Git**：用于克隆仓库与提交改动
+- **PowerShell 7**（`pwsh`）用于运行测试后端脚本。只有参与版本管理才需要 Git。
 - **JDK 17+**（后端自带 Maven Wrapper，无需全局安装 Maven）
 - **Node.js 22.12+**，建议使用 **Node.js 24**（Vite 7 最低要求 `20.19+` 或 `22.12+`）
 - **Microsoft Edge 或 Google Chrome**：仅在运行无头浏览器 E2E 脚本时需要
 
 > 本机演示使用 **内存 H2 测试后端**，无需安装或启动 MySQL。
 
-## 2. 从零克隆到本机无 MySQL 演示
+## 2. 从本地源码包开始无 MySQL 演示
 
 以下每个终端均假设从**仓库根目录** `ResearchEquipmentSharing` 开始执行（PowerShell 语法）。
 
-### 第 1 步：克隆仓库
+### 第 1 步：解压源码，确认版本
+
+进入解压后同时包含 `backend/`、`frontend/` 和 `scripts/` 的根目录。无需重新克隆，远端 `main` 可能缺少本次助手代码。以下检查应返回 `True`。
 
 ```powershell
-git clone https://github.com/vreacode/ResearchEquipmentSharing.git
-cd ResearchEquipmentSharing
+Test-Path .\scripts\Start-AssistantBackend.ps1
 ```
 
 ### 第 2 步：启动隔离 H2 测试后端（终端 1）
 
 ```powershell
-cd backend
-.\mvnw.cmd spring-boot:test-run -D"spring-boot.run.main-class=edu.hebut.equipment.TestBackendApplication"
+pwsh -File .\scripts\Start-AssistantBackend.ps1
 ```
 
 - 仅绑定 `127.0.0.1:18080`，强制只允许内存库 `jdbc:h2:mem:`。
-- 首次启动会自动下载 Maven 依赖，等待控制台出现 `Started TestBackendApplication` 即可。
+- 默认无需密钥，不调用第三方模型。脚本通过自身路径定位后端，从其他目录运行时给 `-File` 传脚本完整路径。可加 `-Port 18086` 改测试端口，前端代理和联调地址也要同步。
+- 首次启动可能下载 Maven 依赖。脚本先运行本地 `AssistantModelTest`，从 Maven Surefire 的 XML 报告取测试类路径，再单独启动 Java。请保留测试源文件和默认 XML 报告配置，等待控制台出现 `Started TestBackendApplication`。
 
 ### 第 3 步：安装依赖并启动前端（终端 2）
 
@@ -62,6 +63,19 @@ Invoke-RestMethod "http://localhost:5173/api/_test/isolation"
 
 - **数据重置**：内存 H2 不落盘，在终端 1 按 `Ctrl+C` 停止并重新启动后端，即恢复初始测试夹具数据。
 - **退出服务**：分别在终端 1、终端 2 按 `Ctrl+C` 即可。
+
+### 可选的第三方分类
+
+演示和自动化验收均使用上面的默认命令。只有要评估第三方分类时才停止终端 1 中的后端，运行以下命令。
+
+```powershell
+pwsh -File .\scripts\Start-AssistantBackend.ps1 -WithAI
+```
+
+1. 在终端的遮蔽提示中输入**新密钥**。不要把密钥写进命令行、聊天、日志、前端、配置文件或 Git。该操作会立即用 Bearer 认证请求 `GET https://apifuli.com/v1/models`，不跟随重定向。只列出格式安全的模型 ID。
+2. 按编号选择支持 `chat/completions` 的模型。列表可见不保证模型支持该接口或享有免费额度。只有输入大写 `YES` 确认知悉可能计费，脚本才将 `AI_BASE_URL`、`AI_MODEL`、`AI_API_KEY` 交给本次后端 Java 子进程。留空、取消或查询失败会退出，可去掉 `-WithAI` 重新启动。
+3. 试问“机器用完了去哪儿打分？”。无密钥时本地提示澄清。启用后，模糊流程问题只把固定词表命中的“机器、用完、打分”等词组用于分类，不发送问题原文、用户令牌或账号私密记录。模型只选择预约、取消、评价、公告等意图，回答和卡片来自本地。明确的仪器检索、时段查询及流程问答仍走本地。助手不读取个人预约记录，不代办操作。
+4. 真实模型尚未实测，可用模型、免费额度、计费与分类准确率待确认。后端若启用配额上限，仅作进程内保护，重启后不能沿用计数，多实例之间也不共享。请另在服务商侧核对预算，勿将本地限制当作费用保证。按 `Ctrl+C` 结束本次测试。
 
 ## 3. 测试夹具账号与三角色演示路径
 
@@ -95,9 +109,9 @@ npm run build
 node tests/e2e-smoke.mjs dist
 ```
 
-### 真实联调 16 步端到端测试（`e2e-live.mjs`，需 3 个终端 + Edge/Chrome）
+### 真实联调 18 步端到端测试（`e2e-live.mjs`，需 3 个终端 + Edge/Chrome）
 
-- **终端 1**（仓库根目录）：按第 2 节启动隔离 H2 后端 `127.0.0.1:18080`。
+- **终端 1**（仓库根目录）：按第 2 节默认命令启动隔离 H2 后端 `127.0.0.1:18080`，不传 `-WithAI`。
 - **终端 2**（仓库根目录）：按第 2 节启动前端 `http://localhost:5173`（`VITE_API_TARGET=http://127.0.0.1:18080`）。
 - **终端 3**（仓库根目录）：
 
@@ -106,7 +120,10 @@ cd frontend
 node tests/e2e-live.mjs
 ```
 
-`e2e-live.mjs` 会先校验 `18080` 与 `5173` 代理返回相同的 `h2-mem` 隔离实例标识，再以无头浏览器执行 **16 步** 真实流程（含首页 ECharts 切换、单位填报、主管审核、无日期跳预约时间页签与翻周、预约/驳回/重约/批准/完成/评价公开可见、公告、建议回复、账号停用拦截与恢复、390px 手机端双行顶栏检查）。
+`e2e-live.mjs` 先校验后端和前端代理返回同一个 `h2-mem` 隔离实例标识，再用无头浏览器执行 **18 步** 真实联调。
+
+- **2 个助手场景**覆盖桌面 1440px 和手机 390px。以访客身份查询明天北辰校区的可约显微镜、点击时段核对日历、追问当前仪器、核对最新公告和取消说明到登录页的跳转，检查页面溢出。
+- **原有 16 步基础流程**覆盖首页 ECharts 切换、单位填报、主管审核、预约时间页签与翻周、预约/驳回/重约/批准/完成/评价、公告、建议回复、账号停用拦截与恢复、390px 顶栏检查。
 
 ## 5. 常见排查
 
@@ -125,7 +142,8 @@ node tests/e2e-live.mjs
 | --- | --- | --- |
 | 后端集成测试与打包 | **已通过** | 内存 H2 覆盖三角色流程、并发抢占、越权、驳回、+29/+30 边界、严格整点与 `GET /api/stats` 扩展字段 |
 | 前端单测 / 构建 / 冒烟 | **已通过** | `contract.test.mjs`、`vite build`、`e2e-smoke.mjs`（含桌面与 390px 手机端） |
-| 真实隔离联调 E2E | **已通过** | `e2e-live.mjs` 16 步全部通过（无模拟接口、隔离校验通过） |
+| 真实隔离联调 E2E | **已通过** | `e2e-live.mjs` 18 步通过（原有 16 步和 2 个助手场景，真实本地接口） |
+| 外部模型分类 | **尚未实测** | 仅做本地模拟验证，未核实服务商账户、模型或额度 |
 | 正式 MySQL 8.0 接入 | **未验证 / 待办** | 需待数据库负责人提供最终表结构后完成 SQL 映射与实库联调 |
 | 正式设备资料与实拍图 | **未完成 / 待办** | 当前设备文案、校区楼室与图片均为课程演示示意 |
 | 线上/校内服务器部署 | **未完成 / 待办** | 当前仅完成本地构建与隔离环境验证 |

@@ -4,9 +4,11 @@
 
 > **团队总交接入口**：[../docs/handoff.md](../docs/handoff.md) ｜ **接口契约**：[../docs/api.md](../docs/api.md)
 
-## 仪器助手（隔离分支可行性原型）
+## 仪器助手（可选第三方分类）
 
 桌面从右侧快捷栏打开「仪器助手」，宽度不超过 960px 时从页头「助手」打开。可点常用问题或直接输入。详情页会附带当前仪器编号。点击卡片名称查看详情，点击时段重新打开当日预约页签，按最新日历自行选择和提交。助手不创建或取消预约。
+
+默认无密钥，只查本地公开数据，不读取账号私密记录。若要评估第三方分类，可在源码根目录运行 `pwsh -File .\scripts\Start-AssistantBackend.ps1 -WithAI`，按[交接说明](../docs/handoff.md#可选的第三方分类)选择模型并确认可能计费。试问“机器用完了去哪儿打分？”，后端仅提取固定词组供模型分类。真实模型尚未实测，费用及免费额度待确认。服务端若启用配额上限，仅作进程内保护。
 
 - 仅向同源 `POST /api/assistant/ask` 发送当前 `question`（去首尾空格后 1 至 300 字）和可选 `instrumentId`。不带 Cookie、令牌、来源页或历史记录。面板关闭时取消请求并清空内容，15 秒超时后可手动重试。
 - 回答按纯文本展示，`local`、`ai`、`fallback` 分别标记本地查询、AI 辅助和「AI 未能判断 · 本地提示」。未识别意图或 AI 服务异常都可能返回 `fallback`。服务端须仅返回已审核公开数据，并负责限制外部模型输入。前端不配置密钥，请勿输入个人信息。
@@ -19,11 +21,18 @@
 - **Node.js**：Vite 7 要求 **Node.js 20.19+** 或 **22.12+**，建议使用 **Node.js 24**。
 - **Edge 或 Chrome**：仅运行无头浏览器 E2E 脚本时需要。
 
-以下命令均假设从**仓库根目录**开始（PowerShell）：
+解压本地源码包，按下方步骤从源码根目录打开两个 PowerShell 7 终端。先启动默认无密钥的 H2 后端。
+
+```powershell
+pwsh -File .\scripts\Start-AssistantBackend.ps1
+```
+
+再在第二个终端启动前端。
 
 ```powershell
 cd frontend
 npm ci
+$env:VITE_API_TARGET = "http://127.0.0.1:18080"
 npm run dev
 ```
 
@@ -48,15 +57,13 @@ npm run build                               # 生产构建
 node tests/e2e-smoke.mjs dist               # 无头浏览器端到端冒烟（模拟接口，含分类筛选、日期传递、竞态与移动端）
 ```
 
-### 运行助手双尺寸检查与原有 16 步真实隔离联调（需 3 个终端 + Edge/Chrome）
+### 运行 18 步真实隔离联调（需 3 个终端 + Edge/Chrome）
 
 每个新终端均从**仓库根目录**开始（若尚未安装依赖，先在终端 2 执行 `npm ci` 后再启动 Vite）：
 
 ```powershell
 # 终端 1：启动仅绑定 127.0.0.1:18080 的 H2 内存测试后端（test classpath）
-cd backend
-Remove-Item Env:AI_BASE_URL,Env:AI_MODEL,Env:AI_API_KEY -ErrorAction SilentlyContinue
-.\mvnw.cmd spring-boot:test-run -D"spring-boot.run.main-class=edu.hebut.equipment.TestBackendApplication"
+pwsh -File .\scripts\Start-AssistantBackend.ps1
 ```
 
 ```powershell
@@ -68,7 +75,7 @@ npm run dev
 ```
 
 ```powershell
-# 终端 3：运行助手及原有 16 步真实端到端测试（需本机已安装 Edge 或 Chrome）
+# 终端 3：运行 2 个助手场景及原有 16 步真实端到端测试（需本机已安装 Edge 或 Chrome）
 cd frontend
 $env:E2E_SHOT_DIR = Join-Path $env:TEMP ("res-live-" + [guid]::NewGuid())
 node tests/e2e-live.mjs
@@ -83,7 +90,7 @@ node tests/e2e-live.mjs
 
 ## 当前验证现状
 
-- **已通过**：`npm ci`、`npm test`、`npm run build`、`tests/e2e-smoke.mjs`，以及隔离 H2 环境下的 `tests/e2e-live.mjs`（助手双尺寸检查和原有 16 步）。
+- **已通过**：`npm ci`、`npm test`、`npm run build`、`tests/e2e-smoke.mjs`，以及隔离 H2 环境下的 `tests/e2e-live.mjs`（18 步，含 2 个助手场景和原有 16 步）。
 - **尚未验证**：连接正式 MySQL 8.0 后端、真实设备实拍图目录及正式反向代理部署环境。
 
 ## 示例账号说明
