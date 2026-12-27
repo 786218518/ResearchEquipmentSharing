@@ -173,7 +173,7 @@ try {
 
   const evalJs = async (expression) => {
     const res = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
-    if (res.exceptionDetails) throw new Error(res.exceptionDetails.text)
+    if (res.exceptionDetails) throw new Error(res.exceptionDetails.exception?.description || res.exceptionDetails.text)
     return res.result.value
   }
 
@@ -194,6 +194,64 @@ try {
     }
     const snapshot = await evalJs(`document.body.innerText.slice(0, 600)`)
     throw new Error(`Timed out waiting for text "${text}". Page snapshot:\n${snapshot}`)
+  }
+
+  const waitForBooking = async (label, expression, timeoutMs = 10000) => {
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      const result = await evalJs(expression)
+      if (result) return result
+      await sleep(100)
+    }
+    const state = await evalJs(`({
+      route: location.pathname + location.search,
+      cards: Array.from(document.querySelectorAll('.instrument-card'), card =>
+        [card.querySelector('.row-title')?.innerText, card.querySelector('a.btn')?.getAttribute('href')]),
+      detail: document.querySelector('.detail-title')?.textContent.trim(),
+      date: document.querySelector('#booking-date')?.value,
+      enabledSlots: document.querySelectorAll('.booking-pane .slot-btn:enabled').length,
+      submit: document.querySelector('.submit-action-btn')?.innerText,
+      error: document.querySelector('.alert-error')?.innerText,
+      snapshot: document.body.innerText.slice(0, 500)
+    })`)
+    throw new Error(`Timed out waiting for ${label}: ${JSON.stringify(state)}`)
+  }
+
+  // The filter chip can already contain the name while the results are still loading.
+  const openBooking = (name, date = null) => waitForBooking(`立即预约 ${name} ${date || 'today'}`, `(() => {
+    const card = Array.from(document.querySelectorAll('.instrument-card')).find(el =>
+      el.querySelector('.row-title')?.textContent.trim() === ${JSON.stringify(name)})
+    const link = card?.querySelector('a.btn[href]')
+    if (!link?.offsetHeight || link.textContent.trim() !== '立即预约' ||
+        link.origin !== location.origin || link.pathname !== card.querySelector('.row-title').pathname ||
+        new URLSearchParams(link.search).get('date') !== ${JSON.stringify(date)}) return false
+    link.click()
+    return link.pathname
+  })()`)
+
+  const bookTomorrow = async (instUrl, purpose) => {
+    await waitForText('在线时段预约')
+    const start = await waitForBooking(`${instName} ${tomorrow} available slot`, `(() => {
+      if (location.pathname !== ${JSON.stringify(instUrl)} ||
+          document.querySelector('.detail-title')?.textContent.trim() !== ${JSON.stringify(instName)} ||
+          document.querySelector('#booking-date')?.value !== '${tomorrow}') return false
+      const slot = document.querySelector('.booking-pane .slot-btn:enabled')
+      const time = slot?.querySelector('.slot-time')?.innerText.slice(0, 5)
+      if (!time || !slot.offsetHeight || !document.querySelector('#booking-purpose:enabled')) return false
+      slot.click()
+      return time
+    })()`)
+    await setInput('#booking-purpose', purpose)
+    await waitForBooking(`submit ${tomorrow} ${start}`, `(() => {
+      const btn = document.querySelector('.booking-pane button.submit-action-btn:enabled')
+      if (!btn?.offsetHeight || btn.textContent.trim() !== ${JSON.stringify('预约 ' + tomorrow + ' ' + start)}) return false
+      btn.click()
+      return true
+    })()`)
+    await waitForBooking(`workspace row for ${purpose}`, `location.pathname === '/workspace/user' &&
+      Array.from(document.querySelectorAll('tbody tr')).some(row =>
+        row.innerText.includes(${JSON.stringify(instName)}) && row.innerText.includes(${JSON.stringify(purpose)}))`)
+    return start
   }
 
   const setInput = async (selector, value) => {
@@ -374,32 +432,30 @@ try {
   // Verify clicking 立即预约 without date query opens 预约时间 tab directly
   await send('Page.navigate', { url: `${BASE_URL}/instruments` })
   await waitForText('场发射扫描电子显微镜')
-  await evalJs(`document.querySelector('.instrument-card a.btn').click()`)
-  await sleep(600)
+  const calendarPath = await openBooking('场发射扫描电子显微镜')
+  await waitForBooking('visible booking calendar', `location.pathname === ${JSON.stringify(calendarPath)} &&
+    document.querySelector('.booking-pane #booking-date')?.offsetHeight > 0`)
   const bookingTabActive = await evalJs(`Array.from(document.querySelectorAll('.tab-btn')).find(b => b.textContent.includes('预约时间'))?.getAttribute('aria-selected') === 'true'`)
   assert.equal(bookingTabActive, true, 'Expected clicking 立即预约 without date to open 预约时间 tab')
   // Test week calendar next week / last week / today syncs #booking-date & clears selected slot
   const initialDate = await evalJs(`document.querySelector('#booking-date')?.value`)
   await clickButton('下一周')
-  await sleep(500)
+  await waitForBooking('next week route and calendar', `(() => {
+    const date = document.querySelector('#booking-date')?.value
+    return date && date !== ${JSON.stringify(initialDate)} && new URLSearchParams(location.search).get('date') === date
+  })()`)
   const nextWeekDate = await evalJs(`document.querySelector('#booking-date')?.value`)
   assert.notEqual(nextWeekDate, initialDate, 'Expected 下一周 to update selectedDate')
   assert.ok(await evalJs(`location.search.includes('date=${nextWeekDate}')`), 'Expected route query to sync with next week date')
   await clickButton('今天')
-  await sleep(400)
+  await waitForBooking('today calendar', `document.querySelector('#booking-date')?.value === ${JSON.stringify(initialDate)}`)
   const backTodayDate = await evalJs(`document.querySelector('#booking-date')?.value`)
   assert.equal(backTodayDate, initialDate, 'Expected 今天 to restore today date')
   steps.push('week-calendar-and-tab-jump-ok')
 
   await send('Page.navigate', { url: `${BASE_URL}/instruments?q=${encodeURIComponent(instName)}&date=${tomorrow}` })
-  await waitForText(instName)
-  await evalJs(`document.querySelector('.instrument-card a.btn').click()`)
-  await waitForText('在线时段预约')
-  await sleep(600)
-  const instUrl = await evalJs(`location.pathname`)
-  await evalJs(`document.querySelector('.slot-btn:not(:disabled)').click()`)
-  await setInput('#booking-purpose', `首次联调预约申请-${runTag}`)
-  await clickButton('预约 ')
+  const instUrl = await openBooking(instName, tomorrow)
+  const firstStart = await bookTomorrow(instUrl, `首次联调预约申请-${runTag}`)
   await waitForText(instName)
   steps.push('user-search-and-book-ok')
 
@@ -423,11 +479,8 @@ try {
   await waitForText(rejectReason)
   await shot('04-user-sees-reject-reason.png')
   await send('Page.navigate', { url: `${BASE_URL}${instUrl}?date=${tomorrow}` })
-  await waitForText('在线时段预约')
-  await sleep(600)
-  await evalJs(`document.querySelector('.slot-btn:not(:disabled)').click()`)
-  await setInput('#booking-purpose', `重新预约申请-${runTag}`)
-  await clickButton('预约 ')
+  const rebookedStart = await bookTomorrow(instUrl, `重新预约申请-${runTag}`)
+  assert.equal(rebookedStart, firstStart, 'Expected the rejected slot to be available again')
   await waitForText(`重新预约申请-${runTag}`)
   steps.push('user-sees-reason-and-rebooks-ok')
 
