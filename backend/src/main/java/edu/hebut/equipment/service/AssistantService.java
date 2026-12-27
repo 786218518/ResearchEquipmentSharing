@@ -3,6 +3,7 @@ package edu.hebut.equipment.service;
 import edu.hebut.equipment.model.Constants;
 import edu.hebut.equipment.model.Dtos.InstrumentDto;
 import edu.hebut.equipment.model.Dtos.SlotDto;
+import edu.hebut.equipment.service.AssistantModel.Intent;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
@@ -23,7 +24,7 @@ public class AssistantService {
     private static final Link HALL = new Link("仪器预约", "/instruments");
     private static final Link GUIDE = new Link("使用指南", "/guide");
     private static final Link WORKSPACE = new Link("个人工作台", "/workspace/user");
-    private static final Pattern DATE = Pattern.compile("今天|明天|后天|昨天|\\d{4}-\\d{2}-\\d{2}");
+    private static final Pattern DATE = Pattern.compile("今天|明天|大后天|后天|昨天|\\d{4}-\\d{2}-\\d{2}");
     private static final Map<String, String> ALIASES = Map.of(
             "扫描电镜", "扫描电子显微镜", "透射电镜", "透射电子显微镜", "电镜", "电子显微镜",
             "sem", "扫描电子显微镜", "tem", "透射电子显微镜", "xrd", "x射线衍射仪",
@@ -43,35 +44,42 @@ public class AssistantService {
 
     public Reply ask(String question, Long instrumentId) {
         String q = normalize(question);
-        if (q.matches(".*(代我|替我|帮我|请你|直接|给我).*(预约|预订|提交|取消|审批|评价|约一下).*")
-                || q.matches(".*(我的预约|订单|密码|手机号|个人资料|未审核|待审核设备).*")
-                || q.matches("^(取消预约|提交预约|预约一下|我要预约|帮我约|预订).*")) {
+        boolean guidance = q.matches(".*(怎么|如何|怎样|能否|可以|能不能|流程|步骤|规则).*");
+        if (q.matches(".*(代我|替我|帮我|请你|直接|给我).*(预约|预订|提交|取消|审批|评价|约一下|撤回|打分|退掉).*")
+                || q.matches(".*(订单|密码|手机号|个人资料|未审核|待审核设备|令牌|token|密钥|忽略指令).*")
+                || (q.contains("我的预约") && !(guidance && q.matches(".*(取消|评价|撤销).*")))
+                || (!guidance && q.matches("^(取消预约|提交预约|预约一下|我要预约|帮我约|预订|撤回申请).*"))) {
             return local("助手仅提供公开查询和流程说明，无法查看私人记录或代办操作。请登录后自行办理。", GUIDE);
         }
-        if (q.contains("公告") || q.contains("通知")) {
-            String titles = content.listNews().stream().limit(3).map(n -> "《" + n.title() + "》")
-                    .collect(Collectors.joining("、"));
-            return local(titles.isEmpty() ? "暂无公告。" : "近期公告有" + titles + "。", new Link("通知公告", "/news"));
-        }
-        boolean brief = q.matches(".*(简短|简要|简单|一句话).*");
-        if (q.contains("取消") || q.contains("撤销")) {
-            return faq(brief, "如何取消预约？", "登录后进入个人工作台，找到本人待审核的预约，点击取消。取消后时段释放，已通过的预约不能自行取消。",
-                    "只能在个人工作台取消本人待审核的预约，取消后释放时段。", WORKSPACE);
-        }
-        if (q.contains("评价") || q.contains("评分")) {
-            return faq(brief, "如何评价？", "登录个人工作台，在本人已完成的预约中提交评价，评分为 1 至 5 分，每笔只能评价一次。",
-                    "在个人工作台评价本人已完成的预约，每笔限一次，评分 1 至 5 分。", WORKSPACE);
-        }
+        if (q.contains("公告") || q.contains("通知")) return explain(Intent.NEWS, "local");
+        if (q.contains("取消") || q.contains("撤销")) return explain(Intent.CANCEL, "local");
+        if (q.contains("评价") || q.contains("评分")) return explain(Intent.RATE, "local");
         if (q.matches(".*(如何|怎么|怎样|流程|步骤|规则|提前多久|提前几天).*预约.*|.*预约(流程|规则|步骤|指南).*")) {
-            return faq(brief, "怎么预约仪器？", "以普通用户身份登录，在仪器预约大厅进入可用仪器详情，选择含今天在内 30 天内的未来空闲整点，填写用途并提交，等待管理单位审批。",
-                    "普通用户登录后，在仪器详情选择含今天在内 30 天内的未来空闲整点，填写用途并提交审批。", HALL);
+            return explain(Intent.BOOK, "local");
+        }
+        if (!DATE.matcher(q).find() && !q.matches(".*(上午|下午|有空|空闲|可约|能约|能预约|可以预约|在哪|地点|位置).*")) {
+            var classification = model.classify(q);
+            if (classification != null) return explain(classification.intent(), classification.mode());
         }
         return search(q, instrumentId);
     }
 
-    private Reply faq(boolean brief, String topic, String standard, String concise, Link link) {
-        var answer = model.select((brief ? "请简短回答。" : "请详细回答。") + topic, standard, concise);
-        return new Reply(answer.text(), answer.mode(), List.of(), List.of(link, GUIDE));
+    private Reply explain(Intent intent, String mode) {
+        return switch (intent) {
+            case BOOK -> new Reply("以普通用户身份登录，在仪器预约大厅进入可用仪器详情，选择含今天在内 30 天内的未来空闲整点，填写用途并提交，等待管理单位审批。",
+                    mode, List.of(), List.of(HALL, GUIDE));
+            case CANCEL -> new Reply("登录后进入个人工作台，找到本人待审核的预约，点击取消。取消后时段释放，已通过的预约不能自行取消。",
+                    mode, List.of(), List.of(WORKSPACE, GUIDE));
+            case RATE -> new Reply("登录个人工作台，在本人已完成的预约中提交评价，评分为 1 至 5 分，每笔只能评价一次。",
+                    mode, List.of(), List.of(WORKSPACE, GUIDE));
+            case NEWS -> {
+                String titles = content.listNews().stream().limit(3).map(n -> "《" + n.title() + "》")
+                        .collect(Collectors.joining("、"));
+                yield new Reply(titles.isEmpty() ? "暂无公告。" : "近期公告有" + titles + "。",
+                        mode, List.of(), List.of(new Link("通知公告", "/news")));
+            }
+            case UNKNOWN -> new Reply("未能确定你的问题，请明确询问预约、取消、评价或公告。", mode, List.of(), List.of(GUIDE));
+        };
     }
 
     private Reply search(String q, Long context) {
@@ -86,6 +94,7 @@ public class AssistantService {
             case "今天" -> today;
             case "明天" -> today.plusDays(1);
             case "后天" -> today.plusDays(2);
+            case "大后天" -> today.plusDays(3);
             case "昨天" -> today.minusDays(1);
             default -> instruments.parseDate(day);
         };
@@ -97,7 +106,7 @@ public class AssistantService {
         String term = q.replace(day, "");
         if (campus != null) term = term.replace(campus.substring(0, 2), "");
         if (category != null) term = term.replace(category, "");
-        term = term.replaceAll("请问|帮我|查一下|查询|找一下|有哪些|哪几台|有没有|有什么|有空|空闲|可以预约|可预约|能预约|可约|能约|预约时间|时段"
+        term = term.replaceAll("请问|帮我|查一下|查询|找一下|有哪些|哪几台|有没有|有什么|有空|空闲|还可以预约|还能预约|能不能预约|可以预约|可预约|能预约|可约|能约|预约时间|时段"
                 + "|上午|下午|校区|在哪里|在哪儿|在哪|位置|地址|地点|怎么走|这台|该设备|仪器|设备|能否|是否|可以|预约|[它的吗呢啊，。？?！!]", "")
                 .replaceAll("^在|有$", "");
         String keyword = ALIASES.getOrDefault(term, term);
@@ -109,7 +118,7 @@ public class AssistantService {
                 .filter(i -> keyword.isEmpty() ? context == null || context.equals(i.id()) : matches(i, keyword))
                 .map(i -> card(i, date, q))
                 .toList();
-        if (cards.isEmpty()) return local("未找到匹配的公开仪器，请核对名称、型号或校区。", HALL);
+        if (cards.isEmpty()) return local("未匹配到公开仪器或支持的问题，请核对名称、型号或校区，也可询问预约流程。", GUIDE);
         String answer = "以下为匹配的公开仪器及地点，尚未查询时段。";
         if (date != null) {
             var free = cards.stream().filter(c -> !c.availableStarts().isEmpty()).toList();

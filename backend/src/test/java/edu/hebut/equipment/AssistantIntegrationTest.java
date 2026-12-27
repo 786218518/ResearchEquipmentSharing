@@ -76,6 +76,21 @@ class AssistantIntegrationTest {
     }
 
     @Test
+    void contextualDatesAndLocalClarification() throws Exception {
+        var today = LocalDate.now(AppConfig.BEIJING_ZONE);
+        var tomorrow = request(Map.of("question", "这台仪器明天能预约吗？", "instrumentId", 11), 200);
+        assertThat(tomorrow.at("/instruments/0/id").asInt()).isEqualTo(11);
+        assertThat(tomorrow.at("/instruments/0/date").asText()).isEqualTo(today.plusDays(1).toString());
+        assertThat(tomorrow.at("/instruments/0/availableStarts").isEmpty()).isFalse();
+        var later = request(Map.of("question", "这台仪器大后天还能预约吗？", "instrumentId", 11), 200);
+        assertThat(later.at("/instruments/0/date").asText()).isEqualTo(today.plusDays(3).toString());
+        assertThat(ask("怎么取消我的预约？").path("answer").asText()).contains("待审核");
+        assertThat(ask("帮我取消我的预约").path("answer").asText()).contains("无法");
+        assertThat(ask("机器用完了去哪儿打分？").path("answer").asText()).contains("未能确定");
+        assertThat(ask("计划变了，还没批，能撤回申请吗？").path("mode").asText()).isEqualTo("local");
+    }
+
+    @Test
     void localGuidance() throws Exception {
         assertThat(ask("怎么预约仪器？").path("mode").asText()).isEqualTo("local");
         assertThat(ask("怎么预约仪器？").path("answer").asText()).contains("30 天");

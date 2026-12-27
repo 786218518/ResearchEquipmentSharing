@@ -8,13 +8,17 @@ import org.junit.jupiter.api.Test;
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
 class AssistantModelTest {
     private static final String FAKE = "dummy-test-only";
+    private static final String RATE = "机器用完了去哪儿打分？";
+    private static final String CANCEL = "计划变了，还没批，能撤回申请吗？";
     private final ObjectMapper json = new ObjectMapper();
     private final AtomicInteger requests = new AtomicInteger();
     private HttpServer server;
@@ -38,10 +42,17 @@ class AssistantModelTest {
                     case "/redirect/chat/completions" -> 307;
                     default -> 200;
                 };
+                String terms = json.readTree(payload).at("/messages/1/content").asText();
                 String choice = switch (path) {
-                    case "/v1/chat/completions", "/slow/chat/completions",
-                         "/quota/chat/completions", "/error/chat/completions" -> "B";
-                    case "/big/chat/completions" -> "B" + " ".repeat(20000);
+                    case "/v1/chat/completions" -> switch (terms) {
+                        case "对象：机器；线索：用完、打分" -> "RATE";
+                        case "对象：申请；线索：计划变了、没批、撤回" -> "CANCEL";
+                        case "对象：设备；线索：想用、排期" -> "BOOK";
+                        case "对象：平台；线索：新动态" -> "NEWS";
+                        default -> "UNKNOWN";
+                    };
+                    case "/slow/chat/completions", "/quota/chat/completions", "/error/chat/completions" -> "RATE";
+                    case "/big/chat/completions" -> "RATE" + " ".repeat(20000);
                     default -> "<a href='https://invalid/'>" + FAKE + "</a>";
                 };
                 byte[] data = json.writeValueAsBytes(java.util.Map.of("choices",
@@ -69,32 +80,44 @@ class AssistantModelTest {
     private AssistantService service(String path, String key, boolean mock) {
         var model = new AssistantModel(json, base + path, "mock", key,
                 Duration.ofMillis(path.equals("/slow") ? 200 : 2000), mock);
-        return new AssistantService(null, null, model, null);
+        return new AssistantService(mock(InstrumentService.class), mock(ContentService.class), model, Clock.systemUTC());
     }
 
     @Test
     void noKeyAndUnsafeEndpointStayOffline() {
-        assertThat(service("/v1", "", true).ask("如何取消预约", null).mode()).isEqualTo("local");
-        assertThat(service("/v1", FAKE, false).ask("如何取消预约", null).mode()).isEqualTo("fallback");
-        assertThat(service("/v1", FAKE, true).ask("帮我取消预约", null).mode()).isEqualTo("local");
+        assertThat(service("/v1", "", true).ask(RATE, null).mode()).isEqualTo("local");
+        assertThat(service("/v1", FAKE, false).ask(CANCEL, null).mode()).isEqualTo("fallback");
+        var configured = service("/v1", FAKE, true);
+        for (String question : new String[]{"怎么取消我的预约？", "如何预约", "如何评价", "最新公告", "天气如何", "怎么申请奖学金",
+                "帮我撤回申请", "机器用完了帮我打分", "我的令牌" + RATE, "这台仪器明天能预约吗？"}) {
+            assertThat(configured.ask(question, null).mode()).as(question).isEqualTo("local");
+        }
         assertThat(requests.get()).isZero();
     }
 
     @Test
-    void onlyApprovedFaqCrossesBoundary() {
-        var reply = service("/v1/", FAKE, true).ask("私人内容123456 简短介绍如何取消预约", 13L);
+    void onlyWhitelistedTermsCrossBoundary() {
+        var configured = service("/v1/", FAKE, true);
+        var reply = configured.ask("张某 13800000000 private@example.org Bearer abc123 " + RATE, 13L);
         assertThat(reply.mode()).isEqualTo("ai");
-        assertThat(reply.answer()).startsWith("只能在个人工作台").doesNotContain(FAKE);
-        assertThat(payload).contains("如何取消预约").doesNotContain("私人内容", "123456", FAKE, "instrumentId");
+        assertThat(reply.answer()).isEqualTo(configured.ask("怎么评价", null).answer()).contains("已完成");
+        assertThat(payload).contains("对象：机器；线索：用完、打分")
+                .doesNotContain("张某", "13800000000", "private", "Bearer", "abc123", RATE, FAKE, "instrumentId");
         assertThat(authorization).isEqualTo("Bearer " + FAKE);
-        assertThat(requests.get()).isOne();
+        var cancel = configured.ask(CANCEL, null);
+        assertThat(cancel.mode()).isEqualTo("ai");
+        assertThat(cancel.answer()).isEqualTo(configured.ask("怎么取消我的预约", null).answer()).contains("待审核");
+        assertThat(configured.ask("想用设备怎么排期", null).answer()).contains("30 天");
+        assertThat(configured.ask("平台有什么新动态", null).links().get(0).path()).isEqualTo("/news");
+        assertThat(configured.ask("机器用完", null).mode()).isEqualTo("fallback");
+        assertThat(requests.get()).isEqualTo(5);
     }
 
     @Test
     void failureNeverExposesProviderOutput() {
-        var local = service("/v1", null, true).ask("如何取消预约", null);
+        var local = service("/v1", null, true).ask(RATE, null);
         for (String path : new String[]{"/quota", "/error", "/redirect", "/unsafe", "/big", "/slow"}) {
-            var reply = service(path, FAKE, true).ask("如何取消预约", null);
+            var reply = service(path, FAKE, true).ask(RATE, null);
             assertThat(reply.mode()).as(path).isEqualTo("fallback");
             assertThat(reply.answer()).isEqualTo(local.answer());
             assertThat(reply.links()).isEqualTo(local.links());
