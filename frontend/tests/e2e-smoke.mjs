@@ -1,0 +1,401 @@
+import http from 'node:http'
+import os from 'node:os'
+import net from 'node:net'
+import fs from 'node:fs'
+import path from 'node:path'
+import { spawn } from 'node:child_process'
+import assert from 'node:assert/strict'
+
+const DIST_DIR = path.resolve(process.argv[2] || 'dist')
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json; charset=utf-8'
+}
+
+const seedInstruments = [
+  {
+    id: 1,
+    name: '场发射扫描电子显微镜',
+    model: 'GeminiSEM 500',
+    category: '显微成像',
+    unitId: 1,
+    unitName: '分析测试中心',
+    lab: '微纳表征实验室',
+    campus: '北辰校区',
+    location: '实验楼 A302',
+    description: '用于金属、陶瓷、半导体及高分子材料的表面微观形貌高分辨观察与元素能谱微区分析。',
+    specs: '加速电压 0.02-30 kV；二次电子分辨率 0.5 nm @15 kV',
+    imageKey: 'microscope',
+    status: 'AVAILABLE',
+    reviewStatus: 'APPROVED',
+    reason: null,
+    openStart: '09:00',
+    openEnd: '17:00',
+    rating: 4.5,
+    reviewCount: 2,
+    bookingCount: 3
+  },
+  {
+    id: 5,
+    name: '共聚焦显微拉曼光谱仪',
+    model: 'LabRAM HR Evolution',
+    category: '光谱分析',
+    unitId: 1,
+    unitName: '分析测试中心',
+    lab: '光学分析实验室',
+    campus: '红桥校区',
+    location: '理学楼 D301',
+    description: '可对二维材料、碳材料、催化剂与药物晶型进行无损拉曼成像及应力分析。',
+    specs: '激光波长 532/633/785 nm；光谱分辨率 0.35 cm-1',
+    imageKey: 'spectroscopy',
+    status: 'AVAILABLE',
+    reviewStatus: 'APPROVED',
+    reason: null,
+    openStart: '09:00',
+    openEnd: '17:00',
+    rating: 0,
+    reviewCount: 0,
+    bookingCount: 0
+  }
+]
+
+const todayParts = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit'
+}).formatToParts(new Date())
+const tm = Object.fromEntries(todayParts.map((p) => [p.type, p.value]))
+const today = `${tm.year}-${tm.month}-${tm.day}`
+
+function addDays(dateStr, days) {
+  const [y, m, d] = dateStr.split('-').map(Number)
+  const dt = new Date(Date.UTC(y, m - 1, d + days))
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`
+}
+
+const dayPlus2 = addDays(today, 2)
+const dayPlus3 = addDays(today, 3)
+
+const recorded = {
+  categoryQueries: [],
+  slotQueries: [],
+  createdBodies: [],
+  updatedBodies: []
+}
+
+const unitUser = {
+  id: 2,
+  username: 'unit',
+  name: '王明远',
+  role: 'UNIT',
+  unitId: 1,
+  unitName: '分析测试中心',
+  enabled: true
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve) => {
+    let raw = ''
+    req.on('data', (chunk) => { raw += chunk })
+    req.on('end', () => {
+      try { resolve(raw ? JSON.parse(raw) : null) } catch { resolve(null) }
+    })
+  })
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://127.0.0.1')
+  const pathname = url.pathname
+
+  if (pathname.startsWith('/api/')) {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8')
+    if (pathname === '/api/stats') {
+      return res.end(JSON.stringify({
+        instrumentCount: seedInstruments.length,
+        unitCount: 3,
+        bookingCount: 11,
+        completedCount: 5,
+        categories: [
+          { name: '显微成像', count: 1 },
+          { name: '光谱分析', count: 1 }
+        ],
+        topInstruments: [{ id: 1, name: '场发射扫描电子显微镜', count: 3 }]
+      }))
+    }
+    if (pathname === '/api/units') {
+      return res.end(JSON.stringify([{ id: 1, name: '分析测试中心' }, { id: 2, name: '材料与器件实验中心' }]))
+    }
+    if (pathname === '/api/news') {
+      return res.end(JSON.stringify([
+        { id: 1, title: '开放预约通知', content: '欢迎校内课题组预约使用。', createdAt: `${today}T09:00:00+08:00` }
+      ]))
+    }
+    if (pathname === '/api/auth/me') {
+      if (req.headers.authorization === 'Bearer unit-token') {
+        return res.end(JSON.stringify(unitUser))
+      }
+      res.statusCode = 401
+      return res.end(JSON.stringify({ message: '未登录' }))
+    }
+    if (pathname === '/api/feedback') {
+      return res.end(JSON.stringify([]))
+    }
+    if (pathname === '/api/bookings') {
+      return res.end(JSON.stringify([]))
+    }
+    if (pathname === '/api/manage/instruments') {
+      return res.end(JSON.stringify(seedInstruments))
+    }
+    if (pathname === '/api/instruments' && req.method === 'POST') {
+      const body = await readJsonBody(req)
+      recorded.createdBodies.push(body)
+      res.statusCode = 201
+      return res.end(JSON.stringify({ ...body, id: 99, unitId: 1, unitName: '分析测试中心', reviewStatus: 'PENDING', rating: 0, reviewCount: 0, bookingCount: 0 }))
+    }
+    if (pathname === '/api/instruments' && req.method === 'GET') {
+      const cat = url.searchParams.get('category') || ''
+      const q = (url.searchParams.get('q') || '').toLowerCase()
+      if (cat) recorded.categoryQueries.push(cat)
+      const list = seedInstruments.filter(
+        (i) => (!cat || i.category === cat) && (!q || i.name.toLowerCase().includes(q) || i.model.toLowerCase().includes(q))
+      )
+      return res.end(JSON.stringify(list))
+    }
+    const instMatch = pathname.match(/^\/api\/instruments\/(\d+)$/)
+    if (instMatch && req.method === 'GET') {
+      const item = seedInstruments.find((i) => i.id === Number(instMatch[1]))
+      return res.end(JSON.stringify(item || seedInstruments[0]))
+    }
+    if (instMatch && req.method === 'PUT') {
+      const body = await readJsonBody(req)
+      recorded.updatedBodies.push(body)
+      return res.end(JSON.stringify({ ...body, id: Number(instMatch[1]), unitId: 1, unitName: '分析测试中心', reviewStatus: 'PENDING', rating: 0, reviewCount: 0, bookingCount: 0 }))
+    }
+    const slotMatch = pathname.match(/^\/api\/instruments\/(\d+)\/slots$/)
+    if (slotMatch) {
+      const date = url.searchParams.get('date') || today
+      recorded.slotQueries.push(date)
+      const delay = date === dayPlus2 ? 700 : 80
+      const payload = date === dayPlus2
+        ? [{ start: '09:00', end: '10:00', available: true }]
+        : date === dayPlus3
+          ? [{ start: '15:00', end: '16:00', available: true }]
+          : [{ start: '11:00', end: '12:00', available: true }]
+      setTimeout(() => {
+        res.end(JSON.stringify(payload))
+      }, delay)
+      return
+    }
+    const ratingMatch = pathname.match(/^\/api\/instruments\/(\d+)\/ratings$/)
+    if (ratingMatch) {
+      return res.end(JSON.stringify([]))
+    }
+    res.statusCode = 404
+    return res.end(JSON.stringify({ message: '未模拟接口' }))
+  }
+
+  let filePath = path.join(DIST_DIR, pathname === '/' ? 'index.html' : pathname)
+  if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+    filePath = path.join(DIST_DIR, 'index.html')
+  }
+  const ext = path.extname(filePath).toLowerCase()
+  res.setHeader('Content-Type', MIME[ext] || 'application/octet-stream')
+  fs.createReadStream(filePath).pipe(res)
+})
+
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+const port = server.address().port
+const baseUrl = `http://127.0.0.1:${port}`
+
+const browserPath = [
+  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
+].find((p) => fs.existsSync(p))
+if (!browserPath) throw new Error('No Edge or Chrome binary found')
+
+async function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer()
+    srv.on('error', reject)
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address()
+      srv.close(() => resolve(addr.port))
+    })
+  })
+}
+
+const debugPort = await getFreePort()
+const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'res-e2e-smoke-'))
+const browser = spawn(
+  browserPath,
+  [
+    '--headless=new',
+    '--disable-gpu',
+    '--no-first-run',
+    '--no-default-browser-check',
+    `--user-data-dir=${profileDir}`,
+    `--remote-debugging-port=${debugPort}`,
+    '--window-size=1440,900',
+    'about:blank'
+  ],
+  { stdio: 'ignore' }
+)
+
+async function waitForDebugger() {
+  for (let i = 0; i < 40; i++) {
+    try {
+      const r = await fetch(`http://127.0.0.1:${debugPort}/json/list`)
+      if (r.ok) return r.json()
+    } catch {}
+    await new Promise((r) => setTimeout(r, 200))
+  }
+  throw new Error('CDP debugger did not start')
+}
+
+const errors = []
+try {
+  const targets = await waitForDebugger()
+  const pageTarget = targets.find((t) => t.type === 'page') || targets[0]
+  const ws = new WebSocket(pageTarget.webSocketDebuggerUrl)
+  await new Promise((resolve, reject) => {
+    ws.addEventListener('open', resolve)
+    ws.addEventListener('error', reject)
+  })
+
+  let id = 1
+  const pending = new Map()
+  ws.addEventListener('message', (ev) => {
+    const msg = JSON.parse(ev.data)
+    if (msg.id && pending.has(msg.id)) {
+      const { resolve, reject } = pending.get(msg.id)
+      pending.delete(msg.id)
+      if (msg.error) reject(new Error(msg.error.message))
+      else resolve(msg.result)
+    } else if (msg.method === 'Runtime.exceptionThrown') {
+      errors.push(`Exception: ${msg.params.exceptionDetails.text}`)
+    } else if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') {
+      errors.push(`ConsoleError: ${msg.params.args.map((a) => a.value || a.description).join(' ')}`)
+    }
+  })
+
+  const send = (method, params = {}) =>
+    new Promise((resolve, reject) => {
+      const cid = id++
+      pending.set(cid, { resolve, reject })
+      ws.send(JSON.stringify({ id: cid, method, params }))
+    })
+
+  const evalJs = async (expression) => {
+    const res = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+    if (res.exceptionDetails) throw new Error(res.exceptionDetails.text)
+    return res.result.value
+  }
+
+  await send('Page.enable')
+  await send('Runtime.enable')
+
+  // 1. Chinese category filtering & date handoff from list -> detail -> login redirect
+  await send('Page.navigate', { url: `${baseUrl}/instruments?category=${encodeURIComponent('光谱分析')}&date=${dayPlus2}` })
+  await new Promise((r) => setTimeout(r, 800))
+  const listCheck = await evalJs(`({
+    cards: document.querySelectorAll('.instrument-card').length,
+    href: document.querySelector('.instrument-card a.btn')?.getAttribute('href'),
+    brokenImgs: Array.from(document.querySelectorAll('img')).filter(i => !i.complete || i.naturalWidth === 0).length
+  })`)
+  assert.equal(listCheck.cards, 1)
+  assert.equal(listCheck.brokenImgs, 0)
+  assert.ok(recorded.categoryQueries.includes('光谱分析'), 'Expected Chinese category query 光谱分析')
+  assert.ok(listCheck.href.includes(`date=${dayPlus2}`), `Expected card link to carry date=${dayPlus2}, got ${listCheck.href}`)
+
+  // 2. Detail page loads date from query, login redirect preserves date, rapid switch prevents stale overwrite
+  await send('Page.navigate', { url: `${baseUrl}${listCheck.href}` })
+  await new Promise((r) => setTimeout(r, 1000))
+  const detailCheck = await evalJs(`({
+    dateVal: document.querySelector('#booking-date')?.value,
+    loginHref: Array.from(document.querySelectorAll('a')).find(a => a.textContent.includes('登录普通用户账号后预约'))?.getAttribute('href')
+  })`)
+  assert.equal(detailCheck.dateVal, dayPlus2)
+  assert.ok(detailCheck.loginHref.includes(`date%3D${dayPlus2}`) || detailCheck.loginHref.includes(`date=${dayPlus2}`), `Expected login redirect to preserve date, got ${detailCheck.loginHref}`)
+
+  // Trigger rapid switch: dayPlus2 (700ms slow) then dayPlus3 (80ms fast)
+  await evalJs(`(() => {
+    const input = document.querySelector('#booking-date');
+    input.value = '${dayPlus2}'; input.dispatchEvent(new Event('input')); input.dispatchEvent(new Event('change'));
+    setTimeout(() => {
+      input.value = '${dayPlus3}'; input.dispatchEvent(new Event('input')); input.dispatchEvent(new Event('change'));
+    }, 60);
+  })()`)
+  await new Promise((r) => setTimeout(r, 1100))
+  const slotText = await evalJs(`document.querySelector('.slot-grid')?.innerText || ''`)
+  assert.ok(slotText.includes('15:00–16:00'), `Expected fast newer date slot 15:00–16:00 to win race, got "${slotText}"`)
+
+  // 3. Unit workspace edit echoes Chinese category and saves Chinese category + English imageKey
+  await send('Page.navigate', { url: `${baseUrl}/login` })
+  await new Promise((r) => setTimeout(r, 400))
+  await evalJs(`localStorage.setItem('res_portal_token', 'unit-token')`)
+  await send('Page.navigate', { url: `${baseUrl}/workspace/unit` })
+  await new Promise((r) => setTimeout(r, 800))
+  await evalJs(`Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === '编辑').click()`)
+  await new Promise((r) => setTimeout(r, 300))
+  const editEcho = await evalJs(`(() => {
+    const selects = Array.from(document.querySelectorAll('.modal-panel select'));
+    return { category: selects[0]?.value, imageKey: selects[1]?.value };
+  })()`)
+  assert.equal(editEcho.category, '显微成像')
+  assert.equal(editEcho.imageKey, 'microscope')
+  await evalJs(`Array.from(document.querySelectorAll('.modal-footer button')).find(b => b.textContent.includes('保存')).click()`)
+  await new Promise((r) => setTimeout(r, 600))
+  assert.equal(recorded.updatedBodies.length, 1)
+  assert.equal(recorded.updatedBodies[0].category, '显微成像')
+  assert.equal(recorded.updatedBodies[0].imageKey, 'microscope')
+
+  // 4. Mobile viewport overflow checks (390x844) + scroll to trigger lazy images
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })
+  const mobileChecks = []
+  for (const r of ['/', '/instruments', `/instruments/1?date=${dayPlus3}`, '/workspace/unit']) {
+    await send('Page.navigate', { url: `${baseUrl}${r}` })
+    await new Promise((res) => setTimeout(res, 700))
+    await evalJs(`window.scrollTo(0, document.body.scrollHeight)`)
+    await new Promise((res) => setTimeout(res, 400))
+    await evalJs(`window.scrollTo(0, 0)`)
+    const m = await evalJs(`({
+      scrollW: document.documentElement.scrollWidth,
+      clientW: document.documentElement.clientWidth,
+      brokenImgs: Array.from(document.querySelectorAll('img')).filter(i => i.complete && i.naturalWidth === 0).map(i => i.alt || i.src),
+      totalImgs: document.querySelectorAll('img').length
+    })`)
+    mobileChecks.push({ route: r, ...m })
+    assert.ok(m.scrollW <= m.clientW + 2, `Mobile horizontal overflow on ${r}: ${m.scrollW} > ${m.clientW}`)
+    assert.equal(m.brokenImgs.length, 0, `Broken image on mobile ${r}: ${m.brokenImgs.join(', ')}`)
+  }
+
+  assert.equal(errors.length, 0, `Runtime errors found: ${errors.join('; ')}`)
+  console.log(JSON.stringify({
+    status: 'PASS',
+    categoryQueries: recorded.categoryQueries,
+    editEcho,
+    updatedBodyCategory: recorded.updatedBodies[0].category,
+    updatedBodyImageKey: recorded.updatedBodies[0].imageKey,
+    slotRaceWinner: slotText.trim(),
+    mobileChecks,
+    errors
+  }, null, 2))
+  ws.close()
+} finally {
+  browser.kill()
+  server.close()
+  await new Promise((r) => setTimeout(r, 300))
+  try {
+    fs.rmSync(profileDir, { recursive: true, force: true })
+  } catch {
+    // ignore transient Windows lock on exiting browser profile
+  }
+}

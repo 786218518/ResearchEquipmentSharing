@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f7f5f0"/>
+      <stop offset="100%" stop-color="#e7e1d5"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg)"/>
+  <ellipse cx="200" cy="252" rx="140" ry="13" fill="#cfc7b7" opacity="0.55"/>
+  <!-- Cabinet enclosure -->
+  <rect x="86" y="70" width="228" height="174" rx="8" fill="#ffffff" stroke="#857c6c" stroke-width="2"/>
+  <rect x="86" y="70" width="228" height="24" rx="8" fill="#3b4c63"/>
+  <rect x="86" y="82" width="228" height="12" fill="#3b4c63"/>
+  <!-- Window showing goniometer -->
+  <rect x="108" y="108" width="136" height="106" rx="6" fill="#edf2f8" stroke="#9eb0c7" stroke-width="1.5"/>
+  <circle cx="176" cy="164" r="38" fill="none" stroke="#1d75e5" stroke-width="2.5"/>
+  <circle cx="176" cy="164" r="8" fill="#3b4c63"/>
+  <line x1="138" y1="136" x2="176" y2="164" stroke="#f59e0b" stroke-width="3" stroke-linecap="round"/>
+  <line x1="176" y1="164" x2="214" y2="136" stroke="#f59e0b" stroke-width="3" stroke-linecap="round"/>
+  <!-- Side XRD pattern panel -->
+  <rect x="256" y="108" width="46" height="106" rx="4" fill="#0f2544"/>
+  <polyline points="262,196 268,196 271,148 274,196 280,196 283,164 286,196 292,196 294,178 296,196" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linejoin="round"/>
+  <rect x="108" y="224" width="84" height="10" rx="2" fill="#cbd5e1"/>
+  <circle cx="288" cy="229" r="5" fill="#10b981"/>
+  <text x="22" y="34" font-family="Microsoft YaHei, sans-serif" font-size="13" font-weight="600" fill="#3b4c63">XRD · X射线衍射</text>
+</svg>

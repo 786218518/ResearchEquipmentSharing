@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f1f8fe"/>
+      <stop offset="100%" stop-color="#d5e7fa"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg)"/>
+  <ellipse cx="200" cy="252" rx="135" ry="13" fill="#b7cfe8" opacity="0.55"/>
+  <!-- qPCR chassis -->
+  <rect x="88" y="106" width="224" height="136" rx="10" fill="#ffffff" stroke="#3d73ab" stroke-width="2"/>
+  <!-- Angled heated lid -->
+  <path d="M104 106 L128 66 L272 66 L296 106 Z" fill="#1d75e5"/>
+  <rect x="132" y="76" width="136" height="22" rx="4" fill="#0f2f57"/>
+  <!-- Amplification S-curves -->
+  <path d="M140 94 C162 94, 168 92, 184 80 L256 80" fill="none" stroke="#34d399" stroke-width="2"/>
+  <path d="M140 94 C172 94, 184 92, 200 84 L256 84" fill="none" stroke="#38bdf8" stroke-width="2"/>
+  <path d="M140 94 C180 94, 194 92, 212 88 L256 88" fill="none" stroke="#fbbf24" stroke-width="2"/>
+  <!-- 96-well deck preview -->
+  <rect x="116" y="128" width="168" height="82" rx="6" fill="#eef5fc" stroke="#8fb3d9" stroke-width="1.5"/>
+  <g fill="#1d75e5" opacity="0.72">
+    <circle cx="136" cy="148" r="5"/><circle cx="156" cy="148" r="5"/><circle cx="176" cy="148" r="5"/><circle cx="196" cy="148" r="5"/><circle cx="216" cy="148" r="5"/><circle cx="236" cy="148" r="5"/><circle cx="256" cy="148" r="5"/>
+    <circle cx="136" cy="168" r="5"/><circle cx="156" cy="168" r="5"/><circle cx="176" cy="168" r="5"/><circle cx="196" cy="168" r="5"/><circle cx="216" cy="168" r="5"/><circle cx="236" cy="168" r="5"/><circle cx="256" cy="168" r="5"/>
+    <circle cx="136" cy="188" r="5"/><circle cx="156" cy="188" r="5"/><circle cx="176" cy="188" r="5"/><circle cx="196" cy="188" r="5"/><circle cx="216" cy="188" r="5"/><circle cx="236" cy="188" r="5"/><circle cx="256" cy="188" r="5"/>
+  </g>
+  <rect x="116" y="220" width="60" height="8" rx="3" fill="#dbeafe"/>
+  <circle cx="274" cy="224" r="5" fill="#10b981"/>
+  <text x="22" y="34" font-family="Microsoft YaHei, sans-serif" font-size="13" font-weight="600" fill="#1d4ed8">qPCR · 荧光定量PCR</text>
+</svg>
