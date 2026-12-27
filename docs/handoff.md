@@ -1,41 +1,150 @@
-# 跨角色交接文档（Handoff）
+# 团队交接文档（唯一入口）
 
-完整 REST 接口定义见 [api.md](api.md)。
+本文档是 `ResearchEquipmentSharing`（科研设备共享平台，GitHub 仓库 `YiRune/ResearchEquipmentSharing`）面向全体组员的交接入口。
 
-## 交付边界说明
+- 完整 REST 接口契约：[api.md](api.md)
+- 前端说明与素材来源：[../frontend/README.md](../frontend/README.md)
+- 仓库总览：[../README.md](../README.md)
 
-- **成员二负责范围**：前后端功能实现与完整源码、REST API 契约、后端自动化集成测试与隔离联调启动类（内存 H2 隔离夹具）。
-- **不在本交付范围内**：正式数据库设计与建库/建表/迁移/正式数据脚本、线上部署运维、实验报告与 UML 图。
-- **测试夹具与测试启动类隔离**：`backend/src/test/resources/db/` 下的 `schema.sql`、`seed.sql` 以及 `TestBackendApplication`、`TestDatabaseInitializer` 均位于 `test` classpath，**不会打入正式包**（`backend/target/research-equipment-sharing-1.0.0.jar`），正式后端启动默认 `spring.sql.init.mode=never`。
+## 1. 环境准备
 
----
+- **Git**：用于克隆仓库与提交改动
+- **JDK 17+**（后端自带 Maven Wrapper，无需全局安装 Maven）
+- **Node.js 22.12+**，建议使用 **Node.js 24**（Vite 7 最低要求 `20.19+` 或 `22.12+`）
+- **Microsoft Edge 或 Google Chrome**：仅在运行无头浏览器 E2E 脚本时需要
 
-## 隔离联调启动（仅限本地 H2 内存库，不影响外部数据库）
+> 本机演示使用 **内存 H2 测试后端**，无需安装或启动 MySQL。
 
-后端提供仅在 `test` classpath 下生效的 `TestBackendApplication`，强制只允许 `jdbc:h2:mem:` 内存数据源、只绑定 `127.0.0.1`（默认端口 `18080`）：
+## 2. 从零克隆到本机无 MySQL 演示
+
+以下每个终端均假设从**仓库根目录** `ResearchEquipmentSharing` 开始执行（PowerShell 语法）。
+
+### 第 1 步：克隆仓库
 
 ```powershell
-# 终端 1：启动隔离 H2 测试后端（127.0.0.1:18080）
+git clone https://github.com/YiRune/ResearchEquipmentSharing.git
+cd ResearchEquipmentSharing
+```
+
+### 第 2 步：启动隔离 H2 测试后端（终端 1）
+
+```powershell
 cd backend
 .\mvnw.cmd spring-boot:test-run -D"spring-boot.run.main-class=edu.hebut.equipment.TestBackendApplication"
 ```
 
+- 仅绑定 `127.0.0.1:18080`，强制只允许内存库 `jdbc:h2:mem:`。
+- 首次启动会自动下载 Maven 依赖，等待控制台出现 `Started TestBackendApplication` 即可。
+
+### 第 3 步：安装依赖并启动前端（终端 2）
+
 ```powershell
-# 终端 2：启动前端并指向隔离测试后端（与正式 8080 配置区分）
 cd frontend
+npm ci
 $env:VITE_API_TARGET = "http://127.0.0.1:18080"
 npm run dev
 ```
 
-> 正式联调与部署时请**不要**使用 `TestBackendApplication`，应使用正式包 `research-equipment-sharing-1.0.0.jar` 或 `spring-boot:run`（默认监听 `8080`），并通过 `DB_URL` / `DB_USER` / `DB_PASSWORD` 连接数据库同学提供的外部 MySQL 8.0（MySQL 默认端口 `3306`）。
+- 浏览器访问：`http://localhost:5173`。
+- 若终端提示 `CORS` 拒绝，说明访问地址不在默认允许来源内；可在启动终端 1 前设置：
+  `$env:CORS_ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"`。
 
----
+### 第 4 步：隔离验证与退出
 
-## 致数据库同学：当前临时 JDBC 映射依赖
+在任意新终端确认直连与代理指向同一个 H2 内存测试实例：
 
-正式表名、字段名与索引设计均以数据库同学方案为准，**不要求按测试夹具设计**。以下仅列出现有后端代码所依赖的逻辑实体、约束与接入位置，供对接或改造持久化 SQL 时核对：
+```powershell
+Invoke-RestMethod "http://127.0.0.1:18080/api/_test/isolation"
+Invoke-RestMethod "http://localhost:5173/api/_test/isolation"
+```
 
-### 1. 关键字段、类型与约束
+两次返回的 `isolated` 均为 `true`、`database` 均为 `h2-mem` 且 `instanceId` 完全一致。
+
+- **数据重置**：内存 H2 不落盘，在终端 1 按 `Ctrl+C` 停止并重新启动后端，即恢复初始测试夹具数据。
+- **退出服务**：分别在终端 1、终端 2 按 `Ctrl+C` 即可。
+
+## 3. 测试夹具账号与三角色演示路径
+
+下表账号**仅存在于内存 H2 测试夹具中**，正式环境账号与数据由后续正式库提供。所有测试账号密码均为：`Demo@12345`。
+
+| 角色 | 用户名 | 密码 | 演示路径 |
+| --- | --- | --- | --- |
+| 普通用户（`USER`） | `user` | `Demo@12345` | 浏览首页与预约服务大厅 -> 按分类/校区/状态/可约日期筛选 -> 点击“立即预约”直达“预约时间”周历（含今天共 30 天）-> 提交预约 -> 在个人工作台取消待审或评价已完成预约 -> 提交意见建议并查看回复 |
+| 管理单位（`UNIT`） | `unit` | `Demo@12345` | 在单位工作台查看本单位设备（id=1）-> 填报新设备或编辑（保存后自动进入 `PENDING` 待审核）-> 切换 `AVAILABLE`/`MAINTENANCE` -> 审批本单位待审预约（驳回必填理由）-> 将已通过预约确认完成 |
+| 主管部门（`ADMIN`） | `admin` | `Demo@12345` | 在主管工作台审核待审仪器（通过或填写驳回理由）-> 查看全平台统计 -> 启用/停用普通用户与管理单位账号（停用立即失效）-> 发布通知公告并回复意见建议 |
+
+> 夹具中另有 `zhangwei`（`USER`）与 `unit2`（`UNIT`，单位 id=2），用于跨用户、跨单位越权与并发测试。
+
+## 4. 自动化测试命令（3 终端运行真实 E2E）
+
+### 后端与前端基础验证（独立终端，均从仓库根目录开始）
+
+```powershell
+# 后端单元/集成测试与打包（新终端从仓库根目录开始，正式 jar 不含 .sql 夹具与测试启动类）
+cd backend
+.\mvnw.cmd test
+.\mvnw.cmd -DskipTests package
+```
+
+```powershell
+# 前端契约测试、生产构建与冒烟测试（新终端从仓库根目录开始；首次需先执行 npm ci，已有 Vite 运行中时勿重复 npm ci）
+cd frontend
+npm ci
+npm test
+npm run build
+node tests/e2e-smoke.mjs dist
+```
+
+### 真实联调 16 步端到端测试（`e2e-live.mjs`，需 3 个终端 + Edge/Chrome）
+
+- **终端 1**（仓库根目录）：按第 2 节启动隔离 H2 后端 `127.0.0.1:18080`。
+- **终端 2**（仓库根目录）：按第 2 节启动前端 `http://localhost:5173`（`VITE_API_TARGET=http://127.0.0.1:18080`）。
+- **终端 3**（仓库根目录）：
+
+```powershell
+cd frontend
+node tests/e2e-live.mjs
+```
+
+`e2e-live.mjs` 会先校验 `18080` 与 `5173` 代理返回相同的 `h2-mem` 隔离实例标识，再以无头浏览器执行 **16 步** 真实流程（含首页 ECharts 切换、单位填报、主管审核、无日期跳预约时间页签与翻周、预约/驳回/重约/批准/完成/评价公开可见、公告、建议回复、账号停用拦截与恢复、390px 手机端双行顶栏检查）。
+
+## 5. 常见排查
+
+| 现象 | 原因与处理 |
+| --- | --- |
+| `Port 18080 was already in use` | 已有进程占用 `18080`。先停止旧终端，或指定 `$env:TEST_SERVER_PORT = "18086"` 并同步调整前端 `VITE_API_TARGET` |
+| `Port 5173 was already in use` | 已有进程占用 `5173`。停止旧终端，或执行 `npx vite --port 5176 --strictPort`（同时在终端 1 的 `CORS_ALLOWED_ORIGINS` 加入新端口） |
+| 登录报 `Invalid CORS request` | 前端访问源（如 `127.0.0.1:5176`）不在后端 `CORS_ALLOWED_ORIGINS` 中，补齐环境变量并重启后端 |
+| `npm ci` 或 Vite 启动失败 | 检查 `node -v`，确认满足 Node.js `20.19+` 或 `22.12+`（建议 `24`） |
+| `e2e-live.mjs` 隔离校验失败 | 确认终端 1 启动的是 `TestBackendApplication`，且终端 2 已设置 `$env:VITE_API_TARGET = "http://127.0.0.1:18080"` |
+| 自定义端口运行 `e2e-live.mjs` | 若替换为 `18086`/`5176`，在终端 3 先设 `$env:E2E_API_URL = "http://127.0.0.1:18086"; $env:E2E_BASE_URL = "http://127.0.0.1:5176"` 再运行 `node tests/e2e-live.mjs` |
+
+## 6. 验证现状区分
+
+| 类别 | 当前状态 | 说明 |
+| --- | --- | --- |
+| 后端集成测试与打包 | **已通过** | 内存 H2 覆盖三角色流程、并发抢占、越权、驳回、+29/+30 边界、严格整点与 `GET /api/stats` 扩展字段 |
+| 前端单测 / 构建 / 冒烟 | **已通过** | `contract.test.mjs`、`vite build`、`e2e-smoke.mjs`（含桌面与 390px 手机端） |
+| 真实隔离联调 E2E | **已通过** | `e2e-live.mjs` 16 步全部通过（无模拟接口、隔离校验通过） |
+| 正式 MySQL 8.0 接入 | **未验证 / 待办** | 需待数据库负责人提供最终表结构后完成 SQL 映射与实库联调 |
+| 正式设备资料与实拍图 | **未完成 / 待办** | 当前设备文案、校区楼室与图片均为课程演示示意 |
+| 线上/校内服务器部署 | **未完成 / 待办** | 当前仅完成本地构建与隔离环境验证 |
+
+## 7. 团队分工与交接清单
+
+| 角色 | 可用材料 | 需交还给成员二的内容 | 验收点 |
+| --- | --- | --- | --- |
+| **成员一（服务器与设备数据）** | [api.md](api.md#仪器管理与检索) 的 `Instrument` 字段与分类映射；本文第 8 节图片规范 | 正式设备清单、分类/校区/开放时段、同源静态照片目录约定及服务器环境变量模板（勿入仓密钥） | 所有分类与 `imageKey` 对齐；图片路径符合同源相对路径规范 |
+| **成员二（前后端与接口适配）** | 当前完整 `backend/`、`frontend/` 源码、`docs/api.md` 与 `docs/handoff.md` | 按最终数据库 schema 调整 4 个 Service 中的 `JdbcTemplate` SQL 与测试夹具；对接正式图片路径 | 后端 `mvnw test package` 与前端 `npm test / build / e2e` 全通过 |
+| **数据库负责人（另定）** | 本文第 8 节临时映射依赖与约束说明 | 正式 MySQL 8.0 建表/迁移脚本、字段字典、最小权限账号申请说明（独立管理，勿混入测试夹具） | 含并发防重唯一约束、评价唯一约束、BCrypt 散列与 `Asia/Shanghai` 时区 |
+| **成员三（测试、文档与 UML）** | 本文第 3/4 节账号与 3 终端脚本、[api.md](api.md) 接口与预期状态码 | 补充测试用例、实验报告、UML 图（用例/类/时序/部署）及测试缺陷单 | 覆盖三角色核心流程、异常/越权/边界条件并核对文档与接口一致 |
+| **统筹（技术验收、部署与答辩）** | `backend/target/research-equipment-sharing-1.0.0.jar`、`frontend/dist/`、本文第 6 节状态表 | 最终版本冻结、环境变量下发、反代部署验收及答辩演示排期 | `/api` 反代与静态资源可达，只读接口 `units`/`instruments`/`news`/`stats` 返回 `200` |
+
+## 8. 数据库临时映射依赖与接口字段约定
+
+正式表名、字段名与索引以数据库负责人最终方案为准，**不要求按测试夹具设计**；测试夹具 `backend/src/test/resources/db/` **禁止用于正式建库**。
+
+### 8.1 当前后端 `JdbcTemplate` 依赖的 8 个逻辑表
 
 | 逻辑表（当前临时名） | 关键字段与类型 | 约束 / 说明 |
 | --- | --- | --- |
@@ -48,48 +157,10 @@ npm run dev
 | `news` | `id BIGINT PK`, `title VARCHAR(200)`, `content TEXT`, `created_at DATETIME` | 按时间/ID 倒序展示 |
 | `feedback` | `id BIGINT PK`, `user_id FK->users`, `content TEXT`, `reply TEXT NULL`, `created_at DATETIME`, `replied_at DATETIME NULL` | 用户看本人，`ADMIN` 看全部并回复 |
 
-### 2. 散列、时区与持久层替换位置
-
 - **密码散列**：Spring Security `BCryptPasswordEncoder`（`AppConfig.java`），正式库写入账号时请存 BCrypt 散列值。
-- **时区约定**：JVM 与 Jackson 均固定 `Asia/Shanghai`（`+08:00`），JDBC URL 需带 `serverTimezone=Asia/Shanghai`。预约与时段开放窗口统一为今天至 `+29` 天（含今天共 30 天）。
-- **持久层集中位置（均使用 `JdbcTemplate` + 参数绑定）**：
-  - `backend/src/main/java/edu/hebut/equipment/service/AuthService.java`
-  - `backend/src/main/java/edu/hebut/equipment/service/InstrumentService.java`
-  - `backend/src/main/java/edu/hebut/equipment/service/BookingService.java`
-  - `backend/src/main/java/edu/hebut/equipment/service/ContentService.java`
-- **替换步骤**：确认正式 schema 后，仅需在上述 4 个 Service 中调整 SQL 表名/列名，并同步更新 `backend/src/test/resources/db/schema.sql` 夹具以验证测试通过。
-
----
-
-## 致成员一（服务器与设备数据）
-
-- **设备字段与 DTO**：详见 [api.md](api.md#仪器管理与检索) 的 `Instrument` 对象，返回直接为 JSON 对象/数组，无包装层。
-- **可选同源图片字段（预留）**：前端卡片支持可选 `imageUrl`，详情页多图画廊支持 `imageUrl` 与可选 `imageUrls: string[]`（仅接受严格同源相对路径如 `/equipment-images/123.jpg`，经 `URL` 解析校验 `origin` 并拒绝 `//`/反斜线/控制字符）；缺失或加载失败自动回退本地设备 SVG 示意图与类别环境 `.jpg` 示意图（标注非实拍），不会无限重试。正式设备照片与数据库仍由队友维护。
-- **分类与 `imageKey` 对应关系**：
-  - `显微成像` -> `microscope`
-  - `光谱分析` -> `spectroscopy`
-  - `色谱质谱` -> `chromatography`
-  - `材料表征` -> `materials`
-  - `生命科学` -> `biology`
-  - `其他仪器` -> `other`
-- **Vite 代理与环境示例（`vite.config.js`）**：
-  ```js
-  server: {
-    port: 5173,
-    proxy: {
-      '/api': { target: process.env.VITE_API_TARGET || 'http://localhost:8080', changeOrigin: true }
-    }
-  }
-  ```
-- **环境要求**：Vite 7 需 Node.js `20.19+` 或 `22.12+`，建议 `24`。
-
----
-
-## 致成员三（测试与文档）
-
-- **角色枚举**：`USER`（普通用户）、`UNIT`（管理单位）、`ADMIN`（主管部门）。
-- **隔离联调后端**：使用上文 `mvnw.cmd spring-boot:test-run` 命令启动在 `http://127.0.0.1:18080`（内存 H2 夹具）。
-- **常用接口与预期状态码**：
+- **时区与预约窗口**：JVM、Jackson、JDBC 均统一 `Asia/Shanghai`（`+08:00`）；可约窗口为今天至 `+29` 天（含今天共 30 天）。
+- **持久层集中位置**：`backend/src/main/java/edu/hebut/equipment/service/` 下 `AuthService.java`、`InstrumentService.java`、`BookingService.java`、`ContentService.java`。
+- **常用接口与预期状态码概览**：
   - `POST /api/auth/login`：成功 `200 {token,user}`；密码错误 `401`；账号禁用 `403`。
   - `POST /api/auth/register`：成功 `201 User`（固定 `USER`）；用户名重复 `409`；参数不合法 `400`。
   - `POST /api/auth/logout`：成功 `204`；登出后旧令牌访问 `GET /api/auth/me` 返回 `401`。
@@ -101,14 +172,20 @@ npm run dev
   - `POST /api/bookings/{id}/rating`：未完成 `400`；重复评价 `409`；他人预约 `403`。
   - 错误响应统一格式：`{ "message": "中文说明" }`。
 
----
+### 8.2 分类、图片键与预留字段
 
-## 致统筹（验收和部署）
+- **分类与 `imageKey`**：`显微成像` -> `microscope`，`光谱分析` -> `spectroscopy`，`色谱质谱` -> `chromatography`，`材料表征` -> `materials`，`生命科学` -> `biology`，`其他仪器` -> `other`。
+- **请求/响应中 `category` 统一使用中文**，接口直接返回对象或数组 JSON（无外层包装、无分页），错误统一返回 `{ "message": "中文说明" }`。
+- **可选同源图片字段**：卡片支持 `imageUrl`，详情页画廊支持 `imageUrl` 与 `imageUrls: string[]`（仅接受严格同源相对路径如 `/equipment-images/xxx.jpg`，失败单次回退本地 SVG/环境示意图）。
 
-- **构建产物**：`backend/target/research-equipment-sharing-1.0.0.jar`（通过 `cd backend && .\mvnw.cmd -B clean package` 生成；已排除测试 SQL 夹具及测试启动类）。
-- **端口与反代**：Spring Boot 正式后端默认 `8080`，MySQL 8.0 数据库默认 `3306`，前端 `5173`，反代前缀 `/api -> http://localhost:8080`（隔离联调 H2 测试后端为 `127.0.0.1:18080`）。
-- **无敏感信息只读验证请求**：
-  - `GET http://127.0.0.1:18080/api/units`（隔离联调）或 `http://localhost:8080/api/units`（正式，预期 `200` 数组）
-  - `GET /api/instruments`（预期 `200` 数组，仅含 `APPROVED`）
-  - `GET /api/news`（预期 `200` 数组）
-  - `GET /api/stats`（预期 `200` 统计对象）
+### 8.3 统计口径与演示数据声明
+
+- `GET /api/stats` 的 `trend`（北京时区近 30 个自然日含今天按预约使用日补零）、`unitUsage`、`topInstruments` 均仅统计 `APPROVED` 仪器，预约口径为 `PENDING` / `APPROVED` / `COMPLETED`。
+- `statusCounts` 固定返回 `AVAILABLE` 与 `MAINTENANCE` 计数。
+- 当前全部设备示意图、校园轮播图、校区楼室与示例公告/评价均为课程演示原创示意，**不代表真实校内资产或官方平台数据**。
+
+### 8.4 正式部署与凭证安全
+
+- 正式包路径：`backend/target/research-equipment-sharing-1.0.0.jar`（已排除 `.sql` 夹具与测试启动类）。
+- 反向代理约定：`/api` 转发至后端 `8080`，`/equipment-images/` 指向静态照片目录，前端 SPA fallback 至 `index.html`。
+- 禁止将 `.env`、数据库密码、真实个人身份信息或导出库文件提交到 Git 仓库。

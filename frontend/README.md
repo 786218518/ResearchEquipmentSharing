@@ -1,12 +1,17 @@
 # 科研设备共享平台前端（frontend）
 
-基于 Vue 3 + Vite + Vue Router 开发的高校大型科研设备共享门户前端，为 `ResearchEquipmentSharing` 课程项目提供独立原创的中文演示界面。
+基于 Vue 3 + Vite 7 + Vue Router 开发的高校大型科研设备共享门户前端，为 `ResearchEquipmentSharing` 课程项目提供独立原创的中文演示界面。
+
+> **团队总交接入口**：[../docs/handoff.md](../docs/handoff.md) ｜ **接口契约**：[../docs/api.md](../docs/api.md)
 
 ## 环境要求与快速运行
 
-- Node.js：建议 **Node.js 20.19+** 或 **22.12+**（已在 `v24.20.0` 验证）。
+- **Node.js**：Vite 7 要求 **Node.js 20.19+** 或 **22.12+**，建议使用 **Node.js 24**。
+- **Edge 或 Chrome**：仅运行无头浏览器 E2E 脚本时需要。
 
-```bash
+以下命令均假设从**仓库根目录**开始（PowerShell）：
+
+```powershell
 cd frontend
 npm ci
 npm run dev
@@ -14,39 +19,62 @@ npm run dev
 
 开发服务器运行在 `http://localhost:5173`，通过 `vite.config.js` 将 `/api` 代理至后端：
 - 默认代理目标：`http://localhost:8080`
-- 自定义代理目标：可通过环境变量 `VITE_API_TARGET` 指定（页面请求路径仍保持相对 `/api`）：
+- 自定义代理目标（例如指向本机隔离 H2 后端 `18080`）：
   ```powershell
-  $env:VITE_API_TARGET="http://127.0.0.1:8080"; npm run dev
+  cd frontend
+  $env:VITE_API_TARGET = "http://127.0.0.1:18080"
+  npm run dev
   ```
 
-验证与构建：
+## 验证与构建
 
-```bash
+首次安装依赖请先在 `frontend/` 下执行 `npm ci`（若已有 Vite 开发服务器运行中，请勿重复执行 `npm ci`）。以下每个命令块均假设从**仓库根目录**开始：
+
+```powershell
+cd frontend
+npm ci                                      # 首次执行即可；已安装可跳过
 npm test                                    # 契约单测（中文分类、配图键映射、热门搜索命中、imageUrl 同源校验）
 npm run build                               # 生产构建
-node tests/e2e-smoke.mjs dist               # 无头浏览器端到端冒烟（含中文分类筛选、日期传递与竞态、编辑回显、移动端）
-node tests/e2e-live.mjs                     # 真实联调端到端（需先启动隔离 H2 后端与指向它的 Vite，见下）
+node tests/e2e-smoke.mjs dist               # 无头浏览器端到端冒烟（模拟接口，含分类筛选、日期传递、竞态与移动端）
 ```
 
-运行真实隔离联调（双终端）：
+### 运行 16 步真实隔离联调（需 3 个终端 + Edge/Chrome）
+
+每个新终端均从**仓库根目录**开始（若尚未安装依赖，先在终端 2 执行 `npm ci` 后再启动 Vite）：
 
 ```powershell
 # 终端 1：启动仅绑定 127.0.0.1:18080 的 H2 内存测试后端（test classpath）
-cd ..\backend
+cd backend
 .\mvnw.cmd spring-boot:test-run -D"spring-boot.run.main-class=edu.hebut.equipment.TestBackendApplication"
+```
 
-# 终端 2：启动前端代理到隔离测试后端并运行 14 步端到端测试
-cd ..\frontend
+```powershell
+# 终端 2：启动前端并代理到隔离测试后端
+cd frontend
+npm ci                                      # 首次执行即可；已有 Vite 运行中时勿重复执行
 $env:VITE_API_TARGET = "http://127.0.0.1:18080"
 npm run dev
-# 另开终端执行：node tests/e2e-live.mjs
 ```
+
+```powershell
+# 终端 3：运行 16 步真实端到端测试（需本机已安装 Edge 或 Chrome）
+cd frontend
+node tests/e2e-live.mjs
+```
+
+> 若替换了默认端口（例如后端 `18086`、前端 `5176`），终端 3 需同步传入：
+> `$env:E2E_API_URL = "http://127.0.0.1:18086"; $env:E2E_BASE_URL = "http://127.0.0.1:5176"; node tests/e2e-live.mjs`
 
 `e2e-live.mjs` 会强制校验 `API_URL` 与 `BASE_URL` 均为本机回环地址，并在登录或任何写入前通过无重定向请求比对直连与代理的 `/api/_test/isolation` 随机实例标识，防止误写到其他服务或正式数据库。两个 E2E 脚本均使用独立临时浏览器 Profile 与动态调试端口，不干扰桌面已有浏览器实例。
 
+## 当前验证现状
+
+- **已通过**：`npm ci`、`npm test`、`npm run build`、`tests/e2e-smoke.mjs`、以及 3 终端隔离环境下的 16 步 `tests/e2e-live.mjs`。
+- **尚未验证**：连接正式 MySQL 8.0 后端、真实设备实拍图目录及正式反向代理部署环境。
+
 ## 示例账号说明
 
-下表账号**仅适用于隔离的演示/测试种子库**；正式环境账号、数据库与设备资料由负责数据与服务器的队友另行提供，前端不硬编码任何账号凭证：
+下表账号**仅适用于隔离的 H2 内存测试夹具**；正式环境账号、数据库与设备资料由相关负责人另行提供，前端不硬编码任何凭证：
 
 | 角色 | 用户名 | 密码 | 说明 |
 | --- | --- | --- | --- |
@@ -56,11 +84,11 @@ npm run dev
 
 ## 页面清单
 
-- `/`：门户首页（80px 亮蓝通栏顶栏与全站搜索弹层、500px/200px 全幅校园与实验室轮播、白色通知条、仪器预约排行榜、设备状态与运行概览、ECharts 预约数据统计、预约流程、预约入口及右侧快捷服务）
+- `/`：门户首页（80px 亮蓝通栏顶栏与全站搜索弹层、全幅校园与实验室轮播、通知公告条、仪器预约排行榜、设备状态与运行概览、ECharts 预约数据统计、预约流程、预约入口及右侧快捷服务）
 - `/instruments`：预约服务大厅（中文分类筛选、关键词、所属单位、校区、状态、指定可约日期、热门/最新/评分排序）
-- `/instruments/:id`：仪器详情与在线预约（顶部水平概览卡含多图缩略图切换与大图放大预览、四分栏：基本信息 / 地图位置 / 服务评价 / 预约时间周历视图、右侧热门与公告栏）
+- `/instruments/:id`：仪器详情与在线预约（顶部水平概览卡含多图缩略图切换与大图放大预览、四分栏：基本信息 / 地图位置 / 服务评价 / 预约时间 7 天周历、右侧热门与公告栏）
 - `/overview`：平台概况（运行指标、校区范围、管理单位与学科分类）
-- `/downloads`：文档下载（根据真实系统规则实时生成 `.md` / `.txt` / `.csv` 演示文件下载）
+- `/downloads`：文档下载（根据系统规则实时生成 `.md` / `.txt` / `.csv` 演示文件下载）
 - `/news`：通知公告（支持列表展开与详情深链接 `?id=`）
 - `/guide`：帮助指南（预约规则、角色分工、常见问题）
 - `/login` / `/register`：登录与普通用户注册（支持 `redirect` 回跳及 401 失效提示）
@@ -70,22 +98,18 @@ npm run dev
 
 ## 本地视觉素材来源
 
-全部本地视觉素材均打包在构建产物中，运行时零外网依赖，无参考站素材：
+全部本地视觉素材均打包在构建产物中，运行时零外网依赖，无参考站素材，且均为**课程演示示意（非实拍）**：
 
-- **门户宽幅轮播图**（`src/assets/portal/`）：
-  - `campus-hero.jpg`：AI 生成原创北方高校阳光校园全景示意（无文字/水印/校徽）
-  - `lab-hero.jpg`：AI 生成原创现代高校分析测试实验室宽幅示意
-  - `optics-hero.jpg`：AI 生成原创光学与工程科研中心中庭宽幅示意
-- **类别环境示意图**（`src/assets/images/`）：`microscope.jpg`、`spectroscopy.jpg`、`chromatography.jpg`、`materials.jpg`、`biology.jpg`、`other.jpg`（均为课程演示 AI 生成原创环境示意，明确标注“非实拍”）
+- **门户宽幅轮播图**（`src/assets/portal/`）：`campus-hero.jpg`、`lab-hero.jpg`、`optics-hero.jpg`（原创校园与实验室示意，无文字/水印/校徽）
+- **类别环境示意图**（`src/assets/images/`）：`microscope.jpg`、`spectroscopy.jpg`、`chromatography.jpg`、`materials.jpg`、`biology.jpg`、`other.jpg`
 - **设备结构示意图**（`src/assets/images/devices/*.svg`）：12 张原创设备矢量示意图（按名称/型号关键词精准匹配）
 
-图标使用 `lucide-vue-next`，顶栏品牌标志为原创内联 SVG 盾形几何标志（`src/components/PortalLogo.vue`）。
+图标使用 `lucide-vue-next`，顶栏品牌标志为原创内联 SVG 几何标志（`src/components/PortalLogo.vue`）。
 
 ## 联调与预留字段说明
 
-- **分类与配图键约定**：`category` 在所有查询、返回及新增/编辑请求体中统一使用**中文**（`显微成像`、`光谱分析`、`色谱质谱`、`材料表征`、`生命科学`、`其他仪器`）；`imageKey` 使用英文键（`microscope` 等）。
-- **预留字段 `imageUrl` 与 `imageUrls`（同源静态图片接入口）**：现阶段后端仅返回 `imageKey`；前端仪器卡片支持可选 `imageUrl`，详情页多图画廊支持 `imageUrl` 与可选 `imageUrls: string[]`。前端会执行去重并通过 `getSafeSameOriginImageUrl`（`new URL` 解析比对 `origin`，拒绝协议相对 `//`、反斜线、控制字符与非 `http/https` 协议）校验；缺失或加载失败时单次回退至本地设备示意图 / 类别环境示意图（明确标注非实拍），不产生无限重试。后续正式照片由队友部署至同源静态目录（如反向代理 `/equipment-images/`）后通过上述字段返回即可。
-- **统计扩展字段**：`GET /api/stats` 支持 `trend`（近30日预约趋势）、`unitUsage`（院级单位预约）、`statusCounts`（设备状态分布）；缺失时首页展示真实空状态，不伪造数字。
-- **通用协议**：所有接口使用相对路径 `/api`，直接接收对象或数组 JSON（无外层包装、无分页）；认证头 `Authorization: Bearer <token>`（令牌键 `res_portal_token`）；错误响应读取 `{ message }` 中文提示，401 自动清理会话并提示重新登录。
-- **日期传递**：列表页选定可约日期后，点击卡片/按钮会携带 `?date=YYYY-MM-DD` 进入详情页并贯穿登录回跳。
-- **生产部署**：配置反向代理将 `/api` 转发至后端、`/equipment-images/` 指向静态设备照片目录，并将前端 SPA 路由 fallback 到 `index.html`。正式数据库与设备资料由队友负责维护。
+- **分类与配图键约定**：`category` 统一使用中文（`显微成像`、`光谱分析`、`色谱质谱`、`材料表征`、`生命科学`、`其他仪器`）；`imageKey` 使用英文键（`microscope` 等）。
+- **预留字段 `imageUrl` 与 `imageUrls`**：卡片支持可选 `imageUrl`，详情页多图画廊支持 `imageUrl` 与可选 `imageUrls: string[]`（经 `getSafeSameOriginImageUrl` 严格校验同源相对路径），缺失或加载失败单次回退至本地示意图。
+- **统计扩展字段**：`GET /api/stats` 支持 `trend`（近 30 日预约趋势，按预约使用日补零）、`unitUsage`（院级单位预约）、`statusCounts`（`AVAILABLE`/`MAINTENANCE`）；缺失时展示真实空状态，不暴露字段名或伪造数字。
+- **通用协议**：接口统一使用相对路径 `/api`，无外层包装、无分页；认证头 `Authorization: Bearer <token>`（令牌键 `res_portal_token`）；错误返回 `{ message }` 中文提示。
+- **日期传递与页签直达**：列表页“立即预约”会携带 `tab=booking`（及可选 `date=YYYY-MM-DD`）直达详情页“预约时间”页签并贯穿登录回跳。
