@@ -3,7 +3,7 @@ import { getBeijingToday, getMaxBookingDate, addDays } from '../utils/format.js'
 export const sources = {
   local: '本地实时查询',
   ai: 'AI 辅助回答 · 仪器数据来自本地',
-  fallback: 'AI 服务不可用 · 已使用本地结果'
+  fallback: 'AI 未能判断 · 本地提示'
 }
 
 const publicPath = /^\/(?:guide|news|downloads|overview|instruments(?:\/[1-9]\d*)?)?$/
@@ -16,7 +16,8 @@ export function parseAnswer(data) {
     throw new Error('助手响应格式异常')
   }
   const links = data.links.filter(link =>
-    typeof link?.label === 'string' && typeof link.path === 'string' && publicPath.test(link.path)
+    typeof link?.label === 'string' && typeof link.path === 'string' &&
+    (link.path === '/workspace/user' || publicPath.test(link.path))
   )
   const instruments = data.instruments.filter(item =>
     validId(item?.id) && typeof item.name === 'string' &&

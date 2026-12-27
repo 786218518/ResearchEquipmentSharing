@@ -9,10 +9,10 @@
 桌面从右侧快捷栏打开「仪器助手」，宽度不超过 960px 时从页头「助手」打开。可点常用问题或直接输入。详情页会附带当前仪器编号。点击卡片名称查看详情，点击时段重新打开当日预约页签，按最新日历自行选择和提交。助手不创建或取消预约。
 
 - 仅向同源 `POST /api/assistant/ask` 发送当前 `question`（去首尾空格后 1 至 300 字）和可选 `instrumentId`。不带 Cookie、令牌、来源页或历史记录。面板关闭时取消请求并清空内容，15 秒超时后可手动重试。
-- 回答按纯文本展示，`local`、`ai`、`fallback` 分别标记本地查询、AI 辅助和 AI 不可用时的本地结果。服务端须仅返回已审核公开数据，并负责限制外部模型输入。前端不配置密钥，请勿输入个人信息。
-- 最多展示 5 台仪器。仅当设备可用、日期在现有 30 天预约窗口内且有开始时间时显示时段入口。返回链接仅允许首页、指南、公告、下载、概况、仪器列表和数字编号详情的无参数路径。
+- 回答按纯文本展示，`local`、`ai`、`fallback` 分别标记本地查询、AI 辅助和「AI 未能判断 · 本地提示」。未识别意图或 AI 服务异常都可能返回 `fallback`。服务端须仅返回已审核公开数据，并负责限制外部模型输入。前端不配置密钥，请勿输入个人信息。
+- 最多展示 5 台仪器。仅当设备可用、日期在现有 30 天预约窗口内且有开始时间时显示时段入口。返回链接仅允许首页、指南、公告、下载、概况、仪器列表、数字编号详情和个人工作台的无参数路径。个人工作台只接受精确的 `/workspace/user`，仍由原路由守卫检查登录和角色，访客先跳登录页。其他工作台、带参数或片段的路径及站外链接均被过滤。
 
-在 `frontend/` 下运行 `npm ci`、`npm test`、`npm run build`、`node tests/e2e-smoke.mjs`。冒烟脚本使用本地模拟接口和临时浏览器配置，在 1440 与 390 宽度检查助手入口、问题、卡片、日期跳转、详情上下文、超时或 503 后重试和关闭。终端输出系统临时目录中的截图路径。模拟验证不需要后端，真实接口联调另行进行。
+在 `frontend/` 下运行 `npm ci`、`npm test`、`npm run build`、`node tests/e2e-smoke.mjs`。冒烟脚本使用本地模拟接口和临时浏览器配置，在 1440 与 390 宽度检查助手入口、问题、卡片、日期跳转、详情上下文、超时或 503 后重试和关闭。终端输出系统临时目录中的截图路径。模拟验证不需要后端。下方真实隔离联调使用本地 H2 和实际问答接口。
 
 ## 环境要求与快速运行
 
@@ -48,13 +48,14 @@ npm run build                               # 生产构建
 node tests/e2e-smoke.mjs dist               # 无头浏览器端到端冒烟（模拟接口，含分类筛选、日期传递、竞态与移动端）
 ```
 
-### 运行 16 步真实隔离联调（需 3 个终端 + Edge/Chrome）
+### 运行助手双尺寸检查与原有 16 步真实隔离联调（需 3 个终端 + Edge/Chrome）
 
 每个新终端均从**仓库根目录**开始（若尚未安装依赖，先在终端 2 执行 `npm ci` 后再启动 Vite）：
 
 ```powershell
 # 终端 1：启动仅绑定 127.0.0.1:18080 的 H2 内存测试后端（test classpath）
 cd backend
+Remove-Item Env:AI_BASE_URL,Env:AI_MODEL,Env:AI_API_KEY -ErrorAction SilentlyContinue
 .\mvnw.cmd spring-boot:test-run -D"spring-boot.run.main-class=edu.hebut.equipment.TestBackendApplication"
 ```
 
@@ -67,8 +68,9 @@ npm run dev
 ```
 
 ```powershell
-# 终端 3：运行 16 步真实端到端测试（需本机已安装 Edge 或 Chrome）
+# 终端 3：运行助手及原有 16 步真实端到端测试（需本机已安装 Edge 或 Chrome）
 cd frontend
+$env:E2E_SHOT_DIR = Join-Path $env:TEMP ("res-live-" + [guid]::NewGuid())
 node tests/e2e-live.mjs
 ```
 
@@ -77,9 +79,11 @@ node tests/e2e-live.mjs
 
 `e2e-live.mjs` 会强制校验 `API_URL` 与 `BASE_URL` 均为本机回环地址，并在登录或任何写入前通过无重定向请求比对直连与代理的 `/api/_test/isolation` 随机实例标识，防止误写到其他服务或正式数据库。两个 E2E 脚本均使用独立临时浏览器 Profile 与动态调试端口，不干扰桌面已有浏览器实例。
 
+通过隔离校验后，脚本先在 1440 和 390 宽度以访客身份检查本地助手。它会查明天北辰校区的可约显微镜，核对首台设备的卡片时段与实际日历，检查详情页上下文、最新公告、取消预约说明到登录页的跳转与横向溢出，再执行原有 16 步。可选的 `E2E_SHOT_DIR` 用于保存截图，其中 `assistant-1440-result.png` 和 `assistant-390-result.png` 为查询结果。
+
 ## 当前验证现状
 
-- **已通过**：`npm ci`、`npm test`、`npm run build`、`tests/e2e-smoke.mjs`、以及 3 终端隔离环境下的 16 步 `tests/e2e-live.mjs`。
+- **已通过**：`npm ci`、`npm test`、`npm run build`、`tests/e2e-smoke.mjs`，以及隔离 H2 环境下的 `tests/e2e-live.mjs`（助手双尺寸检查和原有 16 步）。
 - **尚未验证**：连接正式 MySQL 8.0 后端、真实设备实拍图目录及正式反向代理部署环境。
 
 ## 示例账号说明

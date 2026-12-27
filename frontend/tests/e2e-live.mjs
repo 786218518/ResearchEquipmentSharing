@@ -111,6 +111,8 @@ const browser = spawn(
   browserPath,
   [
     '--headless=new',
+    '--disable-background-networking',
+    '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost',
     '--disable-gpu',
     '--no-first-run',
     '--no-default-browser-check',
@@ -236,6 +238,76 @@ try {
 
   await send('Page.enable')
   await send('Runtime.enable')
+
+  // Run anonymously after the H2 identity check, before the original 16 steps.
+  const news = await (await fetch(`${API_URL}/api/news`, { redirect: 'error' })).json()
+  assert.ok(news[0]?.title)
+  for (const width of [1440, 390]) {
+    const mobile = width === 390
+    const entry = mobile ? '.mobile-assistant' : '.dock-assistant'
+    await send('Emulation.setDeviceMetricsOverride', {
+      width, height: mobile ? 844 : 900, deviceScaleFactor: 1, mobile
+    })
+    await send('Page.navigate', { url: `${BASE_URL}/instruments` })
+    await waitForText('场发射扫描电子显微镜')
+    const ask = async label => {
+      assert.ok(await evalJs(`document.querySelector('${entry}').offsetWidth > 0`))
+      await evalJs(`document.querySelector('${entry}').click()`)
+      await clickButton(label, 'dialog[open]')
+      await waitForText('本地实时查询')
+      assert.ok(await evalJs(`(() => {
+        const panel = document.querySelector('dialog[open]')
+        const box = panel.getBoundingClientRect()
+        return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight &&
+          [document.documentElement, panel, panel.querySelector('section')].every(el => el.scrollWidth <= el.clientWidth + 1)
+      })()`), `Assistant overflow at ${width}: ${label}`)
+    }
+    const close = async () => {
+      await evalJs("document.querySelector('dialog header button').click()")
+      await sleep(100) // allow the native dialog close event to clear the previous response
+      assert.equal(await evalJs("!!document.querySelector('dialog[open]')"), false)
+    }
+    await ask('明天北辰校区有哪些显微镜可约？')
+    const cards = await evalJs(`Array.from(document.querySelectorAll('dialog article'), card => ({
+      path: card.querySelector('a').pathname,
+      name: card.querySelector('strong').innerText,
+      text: card.innerText,
+      starts: Array.from(card.querySelectorAll('.slots a'), a => a.innerText)
+    }))`)
+    assert.ok(cards.length > 0 && cards.length <= 5)
+    for (const card of cards) {
+      assert.match(card.name, /显微镜/)
+      assert.ok(card.text.includes('北辰校区') && card.text.includes(tomorrow) && card.starts.length > 0)
+    }
+    await shot(`assistant-${width}-result.png`)
+    await evalJs("document.querySelector('dialog .slots a').click()")
+    await waitForText(`${tomorrow} 时段安排`)
+    assert.equal(await evalJs('location.pathname'), cards[0].path)
+    assert.equal(await evalJs("document.querySelector('#booking-date').value"), tomorrow)
+    assert.ok(await evalJs("document.querySelector('.booking-pane').offsetHeight > 0"))
+    assert.deepEqual(await evalJs("Array.from(document.querySelectorAll('.slot-btn:enabled .slot-time'), el => el.innerText.slice(0, 5))"), cards[0].starts)
+    await sleep(600)
+    await shot(`assistant-${width}-calendar.png`)
+    await ask('这台仪器明天有空吗？')
+    assert.deepEqual(await evalJs("Array.from(document.querySelectorAll('dialog article strong'), el => el.innerText)"), [cards[0].name])
+    assert.equal(await evalJs("document.querySelector('dialog article a').pathname"), cards[0].path)
+    await shot(`assistant-${width}-context.png`)
+    await close()
+    await ask('最近有哪些公告？')
+    assert.ok((await evalJs("document.querySelector('dialog .answer').innerText")).includes(news[0].title))
+    assert.equal(await evalJs("document.querySelector('dialog nav a').pathname"), '/news')
+    await shot(`assistant-${width}-news.png`)
+    await close()
+    await ask('如何取消预约？')
+    assert.match(await evalJs("document.querySelector('dialog .answer').innerText"), /待审核/)
+    await shot(`assistant-${width}-cancel.png`)
+    await evalJs(`document.querySelector('dialog a[href="/workspace/user"]').click()`)
+    await waitForText('登录科研设备共享平台')
+    assert.equal(await evalJs('location.pathname'), '/login')
+    assert.equal(await evalJs("new URLSearchParams(location.search).get('redirect')"), '/workspace/user')
+    steps.push(`assistant-${width}-calendar-context-news-cancel-login-ok`)
+  }
+
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
 
   // 0. Public home screenshot & ECharts tabs check

@@ -91,9 +91,11 @@ test('assistant sends only the trimmed question and optional id without credenti
   assert.deepEqual(JSON.parse(options.body), { question: '怎么预约？', instrumentId: 1 })
 })
 
-test('assistant renders only public links and bookable times on dated available instruments', () => {
+test('assistant allows only public links and the exact guarded user workspace, with slots only on dated available instruments', () => {
   const card = { id: 1, name: '显微镜', status: 'AVAILABLE', date: getBeijingToday(), availableStarts: ['09:00', '24:00'] }
-  const paths = ['/guide', '/instruments/3', '/news', '/workspace/admin', 'javascript:alert(1)',
+  const paths = ['/guide', '/instruments/3', '/news', '/workspace/user', '/workspace/admin', 'javascript:alert(1)',
+    '/workspace', '/workspace/unit', '/workspace/user/', '/workspace/user?redirect=//evil.test',
+    '/workspace/user#x', '/workspace/user/../admin', '/workspace%2Fuser', '//workspace/user',
     '//evil.test', '/instruments/../login', '/guide?url=bad', 'https://evil.test']
   const answer = {
     answer: '结果', mode: 'local', links: paths.map(path => ({ label: path, path })),
@@ -104,7 +106,7 @@ test('assistant renders only public links and bookable times on dated available 
     ]
   }
   const { links, instruments } = parseAnswer(answer)
-  assert.deepEqual(links.map(link => link.path), paths.slice(0, 3))
+  assert.deepEqual(links.map(link => link.path), ['/guide', '/instruments/3', '/news', '/workspace/user'])
   assert.deepEqual(instruments.map(item => item.availableStarts), [['09:00'], [], [], [], ['09:00']])
   assert.throws(() => parseAnswer({ ...answer, mode: 'unknown' }))
 })

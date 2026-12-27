@@ -398,7 +398,7 @@ try {
     assert.match(await evalJs("document.querySelector('dialog [role=alert]').innerText"), mobile ? /服务暂时不可用/ : /查询超时/)
     await capture('error')
     await evalJs("document.querySelector('dialog .retry').click()")
-    await waitUntil("document.querySelector('dialog .source')?.innerText.includes('本地结果')")
+    await waitUntil("document.querySelector('dialog .source')?.innerText.includes('AI 未能判断 · 本地提示')")
     assert.equal(await evalJs("document.querySelector('dialog .answer').innerText"), '<b>测试</b>')
     assert.deepEqual(recorded.questions.at(-1).body, { question, instrumentId: 1 })
     assert.ok(recorded.questions.every(q => !q.privateData))
