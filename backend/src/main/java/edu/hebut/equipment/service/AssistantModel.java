@@ -59,6 +59,34 @@ class AssistantModel {
     }
 
     enum Intent { BOOK, CANCEL, RATE, NEWS, UNKNOWN }
+    // Never expose arbitrary deployment configuration or a provider-supplied model name.
+    String publicModel() {
+        return "gpt-6.1-sol".equals(model) && !model.equals(key) ? "gpt-6.1-sol" : null;
+    }
+
+    private URI endpoint() {
+        if (base == null || base.isBlank() || model == null || model.isBlank() || model.length() > 128
+                || key == null || key.isBlank() || !key.matches("[!-~]+")) return null;
+        try {
+            URI uri = URI.create(base.replaceFirst("/+$", "") + "/chat/completions");
+            boolean mock = allowMock && "http".equals(uri.getScheme()) && "127.0.0.1".equals(uri.getHost());
+            if ((!mock && !"https".equals(uri.getScheme())) || uri.getHost() == null || uri.getUserInfo() != null
+                    || uri.getQuery() != null || uri.getFragment() != null || uri.getPort() > 65535) return null;
+            return uri;
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    boolean available() {
+        if (endpoint() == null || !slot.tryLock()) return false;
+        try {
+            return hasBudget(clock.instant());
+        } finally {
+            slot.unlock();
+        }
+    }
+
     record Classification(Intent intent, String mode) {}
     private record Cached(Classification result, Instant expires) {}
     private static final Classification FALLBACK = new Classification(Intent.UNKNOWN, "fallback");
@@ -88,8 +116,11 @@ class AssistantModel {
             cache.values().removeIf(entry -> !now.isBefore(entry.expires()));
             Cached hit = cache.get(terms);
             if (hit != null) return hit.result();
-            if (!reserve(now)) return FALLBACK;
-            Classification result = request(terms);
+            URI uri = endpoint();
+            if (uri == null || !hasBudget(now)) return FALLBACK;
+            recent.addLast(now);
+            attempts++;
+            Classification result = request(uri, terms);
             if (result.intent() != Intent.UNKNOWN) {
                 if (cache.size() >= 32) cache.remove(cache.keySet().iterator().next());
                 cache.put(terms, new Cached(result, clock.instant().plusSeconds(300)));
@@ -106,29 +137,20 @@ class AssistantModel {
     }
 
     // Failed attempts count too. The rolling minute is independent of the Beijing day boundary.
-    private boolean reserve(Instant now) {
+    private boolean hasBudget(Instant now) {
         LocalDate today = now.atZone(AppConfig.BEIJING_ZONE).toLocalDate();
         if (budgetDay == null || today.isAfter(budgetDay)) {
             budgetDay = today;
             attempts = 0;
         }
         while (!recent.isEmpty() && !recent.peekFirst().isAfter(now.minusSeconds(60))) recent.removeFirst();
-        if (now.isBefore(cooldownUntil) || recent.size() >= 5 || attempts >= 30) return false;
-        recent.addLast(now);
-        attempts++;
-        return true;
+        return !now.isBefore(cooldownUntil) && recent.size() < 5 && attempts < 30;
     }
 
-    private Classification request(String terms) throws Exception {
-        URI uri = URI.create(base.replaceFirst("/+$", "") + "/chat/completions");
-        boolean mock = allowMock && "http".equals(uri.getScheme()) && "127.0.0.1".equals(uri.getHost());
-        if ((!mock && !"https".equals(uri.getScheme())) || uri.getHost() == null || uri.getUserInfo() != null
-                || uri.getQuery() != null || uri.getFragment() != null || model.length() > 128) {
-            return FALLBACK;
-        }
+    private Classification request(URI uri, String terms) throws Exception {
         var messages = List.of(
-                Map.of("role", "system", "content", "根据科研仪器平台的领域词组判断用户想了解的流程。仅输出一个标签："
-                        + "BOOK 预约，CANCEL 取消，RATE 评价，NEWS 公告。无关、歧义或信息不足输出 UNKNOWN。"),
+                Map.of("role", "system", "content", "仪器流程分类：预约排期 BOOK，取消撤回 CANCEL，使用后打分 RATE，公告 NEWS，其他 UNKNOWN。"
+                        + "只输出一个大写英文标签，禁止解释、标点、引号或 Markdown。"),
                 Map.of("role", "user", "content", terms));
         var request = HttpRequest.newBuilder(uri).timeout(timeout)
                 .header("Authorization", "Bearer " + key)

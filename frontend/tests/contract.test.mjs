@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseAnswer, askAssistant } from '../src/api/assistant.js'
+import { parseAnswer, askAssistant, assistantEnabled } from '../src/api/assistant.js'
 import { getBeijingToday } from '../src/utils/format.js'
 
 import {
@@ -72,6 +72,26 @@ test('same-origin imageUrl validator rejects cross-origin, backslash, and protoc
   assert.equal(isSafeSameOriginImageUrl('data:image/png;base64,abc'), '')
   assert.equal(isSafeSameOriginImageUrl('/equipment-images/\n123.jpg'), '')
   assert.equal(isSafeSameOriginImageUrl(''), '')
+})
+
+test('only explicit status enables the shortcut and only an AI answer can name an approved model', async t => {
+  let enabled = false
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ enabled }))
+  assert.equal(await assistantEnabled(), false)
+  enabled = 'true'
+  assert.equal(await assistantEnabled(), false)
+  enabled = true
+  assert.equal(await assistantEnabled(), true)
+  const [url, options] = fetch.mock.calls[0].arguments
+  assert.equal(url, '/api/assistant/status')
+  assert.equal(options.credentials, 'omit')
+  assert.equal(options.redirect, 'error')
+  fetch.mock.mockImplementation(async () => { throw new Error('offline') })
+  assert.equal(await assistantEnabled(), false)
+  const reply = { answer: '回答', links: [], instruments: [], aiModel: 'gpt-6.1-sol' }
+  assert.equal(parseAnswer({ ...reply, mode: 'ai' }).aiModel, reply.aiModel)
+  assert.equal(parseAnswer({ ...reply, mode: 'ai', aiModel: 'untrusted' }).aiModel, null)
+  for (const mode of ['local', 'fallback']) assert.equal(parseAnswer({ ...reply, mode }).aiModel, null)
 })
 
 test('assistant sends only the trimmed question and optional id without credentials', async t => {

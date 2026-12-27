@@ -118,10 +118,17 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname.startsWith('/api/')) {
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
+    if (pathname === '/api/assistant/status' && req.method === 'GET') {
+      return res.end(JSON.stringify({ enabled: true, model: 'gpt-6.1-sol' }))
+    }
     if (pathname === '/api/assistant/ask' && req.method === 'POST') {
       const body = await readJsonBody(req)
       const retry = recorded.questions.at(-1)?.body.question === body.question
       recorded.questions.push({ body, privateData: req.headers.authorization || req.headers.cookie || req.headers.referer })
+      if (body.question === '机器用完了去哪儿打分？') {
+        return res.end(JSON.stringify({ answer: '在个人工作台评价已完成的预约。', mode: 'ai',
+          aiModel: 'gpt-6.1-sol', instruments: [], links: [] }))
+      }
       if (body.question === '超时测试' && !retry) return // 等待前端主动中断
       if (body.question === '重试测试' && !retry) {
         res.statusCode = 503
@@ -131,6 +138,7 @@ const server = http.createServer(async (req, res) => {
       return res.end(JSON.stringify({
         answer: retry ? '<b>测试</b>' : '北辰校区有 1 台显微镜符合条件。',
         mode: retry ? 'fallback' : 'local',
+        aiModel: 'gpt-6.1-sol',
         instruments: [{ id, name, model, campus, location, status, date: addDays(today, 1), availableStarts: ['11:00'] }],
         links: [{ label: '预约指南', path: '/guide' }, { label: '危险链接', path: '//invalid.test' }]
       }))
@@ -379,10 +387,17 @@ try {
     assert.ok(await evalJs("document.querySelector('" + entry + "').offsetWidth > 0"))
     await capture('entry')
     await evalJs(open)
-    await waitUntil("document.querySelector('dialog[open] .example')")
+    await waitUntil("document.querySelector('dialog[open] .ai-example')")
+    assert.ok(await evalJs("document.querySelector('.ai-example').getBoundingClientRect().bottom <= document.querySelector('dialog input').getBoundingClientRect().top"))
     await capture('questions')
+    await evalJs("document.querySelector('.ai-example').click()")
+    await waitUntil("document.querySelector('dialog .source')?.innerText.includes('AI 辅助回答 · gpt-6.1-sol')")
+    assert.deepEqual(recorded.questions.at(-1).body, { question: '机器用完了去哪儿打分？' })
+    await capture('ai')
+    await evalJs("document.querySelector('dialog .again').click()")
     await evalJs("document.querySelector('.example').click()")
     await waitUntil("document.querySelector('dialog .slots a')")
+    assert.equal(await evalJs("document.querySelector('dialog .source').innerText.trim()"), '本地实时查询')
     assert.deepEqual(recorded.questions.at(-1).body, { question: '明天北辰校区有哪些显微镜可约？' })
     assert.equal(await evalJs("document.querySelector('dialog nav').innerText"), '预约指南')
     assert.ok(await evalJs("document.querySelector('dialog').getBoundingClientRect().right <= innerWidth"))
@@ -399,6 +414,7 @@ try {
     await capture('error')
     await evalJs("document.querySelector('dialog .retry').click()")
     await waitUntil("document.querySelector('dialog .source')?.innerText.includes('AI 未能判断 · 本地提示')")
+    assert.equal(await evalJs("document.querySelector('dialog .source').innerText.includes('gpt-6.1-sol')"), false)
     assert.equal(await evalJs("document.querySelector('dialog .answer').innerText"), '<b>测试</b>')
     assert.deepEqual(recorded.questions.at(-1).body, { question, instrumentId: 1 })
     assert.ok(recorded.questions.every(q => !q.privateData))

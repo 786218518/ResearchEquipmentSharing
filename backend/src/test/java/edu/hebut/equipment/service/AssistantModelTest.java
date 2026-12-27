@@ -66,6 +66,7 @@ class AssistantModelTest {
                     };
                     case "/hold/chat/completions", "/slow/chat/completions", "/quota/chat/completions", "/error/chat/completions" -> "RATE";
                     case "/big/chat/completions" -> "RATE" + " ".repeat(20000);
+                    case "/extra/chat/completions" -> "RATE 评价";
                     default -> "<a href='https://invalid/'>" + FAKE + "</a>";
                 };
                 byte[] data = json.writeValueAsBytes(java.util.Map.of("choices",
@@ -102,6 +103,24 @@ class AssistantModelTest {
         var model = new AssistantModel(json, base + path, "mock", key,
                 Duration.ofMillis(path.equals("/slow") ? 200 : 2000), mock, clock);
         return new AssistantService(mock(InstrumentService.class), content, model, Clock.systemUTC());
+    }
+
+    @Test
+    void statusUsesNoQuotaAndOnlyAiRepliesIdentifyThePermittedModel() {
+        assertThat(service("/v1", "", true).status().enabled()).isFalse();
+        assertThat(service("/v1", FAKE, false).status().enabled()).isFalse();
+        assertThat(service("/v1", FAKE, true).status().model()).isNull();
+        var gateway = new AssistantModel(json, base + "/v1", "gpt-6.1-sol", FAKE, Duration.ofSeconds(2), true, clock);
+        var assistant = new AssistantService(mock(InstrumentService.class), content, gateway, clock);
+        for (int i = 0; i < 8; i++) {
+            assertThat(assistant.status()).isEqualTo(new AssistantService.Status(true, "gpt-6.1-sol"));
+        }
+        assertThat(requests.get()).isZero();
+        assertThat(assistant.ask("如何取消预约？", null).aiModel()).isNull();
+        assertThat(assistant.ask(RATE, null).aiModel()).isEqualTo("gpt-6.1-sol");
+        assertThat(assistant.ask(RATE, null).aiModel()).isEqualTo("gpt-6.1-sol");
+        assertThat(requests.get()).isOne();
+        assertThat(assistant.ask("机器用完", null).aiModel()).isNull();
     }
 
     @Test
@@ -173,10 +192,12 @@ class AssistantModelTest {
     void quotaResponseCoolsDownAllIntents() {
         var configured = service("/quota", FAKE, true);
         assertThat(configured.ask(RATE, null).mode()).isEqualTo("fallback");
+        assertThat(configured.status().enabled()).isFalse();
         now = now.plusSeconds(59);
         configured.ask(CANCEL, null);
         assertThat(requests.get()).isOne();
         now = now.plusSeconds(1);
+        assertThat(configured.status().enabled()).isTrue();
         configured.ask(CANCEL, null);
         assertThat(requests.get()).isEqualTo(2);
     }
@@ -187,6 +208,7 @@ class AssistantModelTest {
         var first = CompletableFuture.supplyAsync(() -> configured.ask(RATE, null));
         try {
             assertThat(entered.await(2, TimeUnit.SECONDS)).isTrue();
+            assertThat(configured.status().enabled()).isFalse();
             assertThat(configured.ask(RATE, null).mode()).isEqualTo("fallback");
             assertThat(configured.ask(CANCEL, null).mode()).isEqualTo("fallback");
             assertThat(configured.ask("如何取消预约", null).mode()).isEqualTo("local");
@@ -200,13 +222,13 @@ class AssistantModelTest {
     @Test
     void failureNeverExposesProviderOutput() {
         var local = service("/v1", null, true).ask(RATE, null);
-        for (String path : new String[]{"/quota", "/error", "/redirect", "/unsafe", "/big", "/slow"}) {
+        for (String path : new String[]{"/quota", "/error", "/redirect", "/unsafe", "/big", "/slow", "/extra"}) {
             var reply = service(path, FAKE, true).ask(RATE, null);
             assertThat(reply.mode()).as(path).isEqualTo("fallback");
             assertThat(reply.answer()).isEqualTo(local.answer());
             assertThat(reply.links()).isEqualTo(local.links());
             assertThat(reply.toString()).doesNotContain(FAKE, "https://", "<a");
         }
-        assertThat(requests.get()).isEqualTo(6);
+        assertThat(requests.get()).isEqualTo(7);
     }
 }

@@ -2,7 +2,10 @@
 [CmdletBinding()]
 param(
     [ValidateRange(1, 65535)][int] $Port = 18080,
-    [switch] $WithAI
+    [switch] $WithAI,
+    [string] $Model,
+    # 先保留原始类型再检查，避免参数绑定异常把误传的明文写到终端。
+    [object] $ApiKey
 )
 
 $ErrorActionPreference = 'Stop'
@@ -67,22 +70,38 @@ function Invoke-BackendProcess([Diagnostics.ProcessStartInfo] $Info) {
     }
 }
 
-$stage = '读取模型列表'
+$stage = '检查参数（-Model 和 SecureString 类型的 -ApiKey 仅限 -WithAI）'
 $token = $secure = $java = $null
 try {
+    $hasKey = $PSBoundParameters.ContainsKey('ApiKey')
+    $hasModel = $PSBoundParameters.ContainsKey('Model')
+    if (!$WithAI -and ($hasKey -or $hasModel)) { throw 'requires AI' }
+    if ($hasKey -and ($ApiKey -isnot [Security.SecureString] -or !$ApiKey.Length)) { throw 'key type' }
+    if ($hasModel -and [string]::IsNullOrWhiteSpace($Model)) { throw 'model' }
     if ($WithAI) {
-        Write-Host '将向 https://apifuli.com/v1/models 发送一次带凭证的 GET 请求。留空取消。'
-        $secure = Read-Host '请输入新密钥' -AsSecureString
+        $stage = '读取模型列表'
+        Write-Host '将向 https://apifuli.com/v1/models 发送一次带凭证的 GET 请求。'
+        if ($hasKey) {
+            $secure = $ApiKey.Copy()
+        } else {
+            $secure = Read-Host '请输入新密钥，留空取消' -AsSecureString
+        }
         $token = [Net.NetworkCredential]::new('', $secure).Password
         if (![regex]::IsMatch($token, '\A[A-Za-z0-9._~+/-]{1,1024}={0,2}\z')) { throw 'key' }
         $models = @(Get-AssistantModels $token | Sort-Object -Unique -CaseSensitive)
         if (!$models.Count) { throw 'empty' }
         $stage = '选择模型或确认费用'
-        for ($i = 0; $i -lt $models.Count; $i++) { Write-Host "[$($i + 1)] $($models[$i])" }
-        $choice = Read-Host '输入模型编号，留空取消'
-        if ($choice -notmatch '\A[1-9][0-9]{0,5}\z' -or [int]$choice -gt $models.Count) { throw 'choice' }
-        $model = $models[[int]$choice - 1]
-        $confirm = Read-Host "使用 $model 分类可能计费，免费额度未知。输入 YES 确认，其余取消"
+        if ($hasModel) {
+            $index = [Array]::IndexOf($models, $Model)
+            if ($index -lt 0) { throw 'not listed' }
+        } else {
+            for ($i = 0; $i -lt $models.Count; $i++) { Write-Host "[$($i + 1)] $($models[$i])" }
+            $choice = Read-Host '输入模型编号，留空取消'
+            if ($choice -notmatch '\A[1-9][0-9]{0,5}\z' -or [int]$choice -gt $models.Count) { throw 'choice' }
+            $index = [int]$choice - 1
+        }
+        $selected = $models[$index]
+        $confirm = Read-Host "使用 $selected 分类可能计费，免费额度未知。输入 YES 确认，其余取消"
         if ($confirm -cne 'YES') { throw 'cancel' }
     }
 
@@ -106,7 +125,7 @@ try {
     $java.Environment['TEST_SERVER_PORT'] = "$Port"
     if ($WithAI) {
         $java.Environment['AI_BASE_URL'] = $base
-        $java.Environment['AI_MODEL'] = $model
+        $java.Environment['AI_MODEL'] = $selected
         $java.Environment['AI_API_KEY'] = $token
         $token = $null
         $secure.Dispose()

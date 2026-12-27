@@ -12,6 +12,9 @@
         <button v-for="[icon, label] in examples" :key="label" class="example" @click="ask(label)">
           <component :is="icon" :size="16" />{{ label }}<ChevronRight :size="15" />
         </button>
+        <button v-if="enabled" class="example ai-example" @click="ask(aiQuestion)">
+          <Sparkles :size="16" />{{ aiQuestion }}<small>试用 AI</small>
+        </button>
       </template>
       <template v-else>
         <div class="question">{{ question }}</div>
@@ -21,7 +24,10 @@
           <button class="retry" @click="ask(question)"><RefreshCw :size="14" />重试</button>
         </div>
         <template v-else-if="result">
-          <small class="source"><Database :size="14" />{{ sources[result.mode] }}</small>
+          <small class="source">
+            <Sparkles v-if="result.mode === 'ai'" :size="14" /><Database v-else :size="14" />
+            {{ sources[result.mode] }}{{ result.aiModel ? ' · ' + result.aiModel : '' }}
+          </small>
           <p class="answer">{{ result.answer }}</p>
           <article v-for="item in result.instruments" :key="item.id">
             <RouterLink :to="'/instruments/' + item.id" @click="panel.close()">
@@ -69,9 +75,9 @@ import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   BotMessageSquare, X, Send, MapPin, CalendarDays, ShieldCheck, Database, RefreshCw,
-  ChevronRight, BookOpen, Megaphone, CalendarX
+  ChevronRight, BookOpen, Megaphone, CalendarX, Sparkles
 } from 'lucide-vue-next'
-import { askAssistant, sources } from '@/api/assistant'
+import { askAssistant, assistantEnabled, sources } from '@/api/assistant'
 
 const route = useRoute()
 const instrumentId = computed(() => route.name === 'instrument-detail' && /^[1-9]\d*$/.test(route.params.id)
@@ -90,9 +96,25 @@ const question = ref('')
 const result = ref(null)
 const error = ref('')
 const busy = ref(false)
+const enabled = ref(false)
+const aiQuestion = '机器用完了去哪儿打分？'
+let statusRequest
 let pending
 
+async function open() {
+  panel.value.showModal()
+  const request = new AbortController()
+  statusRequest = request
+  const timer = setTimeout(() => request.abort(), 3000)
+  const available = await assistantEnabled(request.signal)
+  clearTimeout(timer)
+  if (statusRequest === request) enabled.value = available
+}
+
 function reset() {
+  statusRequest?.abort()
+  statusRequest = null
+  enabled.value = false
   pending?.abort()
   pending = null
   busy.value = false
@@ -128,7 +150,7 @@ async function ask(text) {
 
 watch(() => route.fullPath, () => panel.value?.close())
 onBeforeUnmount(reset)
-defineExpose({ open: () => panel.value.showModal() })
+defineExpose({ open })
 </script>
 
 <style scoped>
@@ -184,6 +206,8 @@ svg { flex-shrink: 0; }
 .example svg { color: var(--brand-primary-hover); }
 .example svg:last-child { margin-left: auto; }
 .example:hover, article { background: var(--brand-sky); }
+.ai-example { border-color: var(--brand-border-blue); color: var(--brand-navy); }
+.ai-example small { margin-left: auto; color: var(--brand-primary-hover); white-space: nowrap; }
 .question {
   background: var(--brand-primary-hover);
   color: white;

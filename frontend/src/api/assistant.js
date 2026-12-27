@@ -2,7 +2,7 @@ import { getBeijingToday, getMaxBookingDate, addDays } from '../utils/format.js'
 
 export const sources = {
   local: '本地实时查询',
-  ai: 'AI 辅助回答 · 仪器数据来自本地',
+  ai: 'AI 辅助回答',
   fallback: 'AI 未能判断 · 本地提示'
 }
 
@@ -31,7 +31,19 @@ export function parseAnswer(data) {
       : []
     return { ...item, availableStarts: [...new Set(starts)] }
   })
-  return { answer: data.answer, mode: data.mode, instruments, links }
+  const aiModel = data.mode === 'ai' && data.aiModel === 'gpt-6.1-sol' ? data.aiModel : null
+  return { answer: data.answer, mode: data.mode, aiModel, instruments, links }
+}
+
+const anonymous = { credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', cache: 'no-store' }
+
+export async function assistantEnabled(signal) {
+  try {
+    const response = await fetch('/api/assistant/status', { ...anonymous, signal })
+    return response.ok && (await response.json())?.enabled === true
+  } catch {
+    return false
+  }
 }
 
 // 公开问答单独请求，避免通用客户端自动携带登录令牌。
@@ -43,10 +55,7 @@ export async function askAssistant(question, instrumentId, signal) {
   const response = await fetch('/api/assistant/ask', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    credentials: 'omit',
-    referrerPolicy: 'no-referrer',
-    redirect: 'error',
-    cache: 'no-store',
+    ...anonymous,
     body: JSON.stringify(body),
     signal
   })

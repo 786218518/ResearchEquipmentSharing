@@ -5,6 +5,9 @@ import edu.hebut.equipment.model.Dtos.InstrumentDto;
 import edu.hebut.equipment.model.Dtos.SlotDto;
 import edu.hebut.equipment.service.AssistantModel.Intent;
 import org.springframework.stereotype.Service;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.time.Clock;
 import java.time.LocalDate;
@@ -19,7 +22,19 @@ public class AssistantService {
     public record Card(long id, String name, String model, String campus, String location,
                        String status, LocalDate date, List<String> availableStarts) {}
     public record Link(String label, String path) {}
-    public record Reply(String answer, String mode, List<Card> instruments, List<Link> links) {}
+    public record Reply(String answer, String mode, List<Card> instruments, List<Link> links,
+                        @JsonInclude(JsonInclude.Include.NON_NULL) String aiModel) {
+        Reply(String answer, String mode, List<Card> instruments, List<Link> links) {
+            this(answer, mode, instruments, links, null);
+        }
+    }
+
+    public record Status(boolean enabled, @JsonInclude(JsonInclude.Include.NON_NULL) String model) {}
+
+    public Status status() {
+        boolean enabled = model.available();
+        return new Status(enabled, enabled ? model.publicModel() : null);
+    }
 
     private static final Link HALL = new Link("仪器预约", "/instruments");
     private static final Link GUIDE = new Link("使用指南", "/guide");
@@ -60,7 +75,11 @@ public class AssistantService {
         }
         if (!DATE.matcher(q).find() && !q.matches(".*(上午|下午|有空|空闲|可约|能约|能预约|可以预约|在哪|地点|位置).*")) {
             var classification = model.classify(q);
-            if (classification != null) return explain(classification.intent(), classification.mode());
+            if (classification != null) {
+                Reply reply = explain(classification.intent(), classification.mode());
+                if (!"ai".equals(reply.mode())) return reply;
+                return new Reply(reply.answer(), reply.mode(), reply.instruments(), reply.links(), model.publicModel());
+            }
         }
         return search(q, instrumentId);
     }
@@ -150,5 +169,14 @@ public class AssistantService {
 
     private Reply local(String answer, Link link) {
         return new Reply(answer, "local", List.of(), List.of(link));
+    }
+}
+
+@RestController
+record AssistantStatusController(AssistantService assistant) {
+    @GetMapping("/api/assistant/status")
+    public org.springframework.http.ResponseEntity<AssistantService.Status> status() {
+        return org.springframework.http.ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(assistant.status());
     }
 }

@@ -31,7 +31,9 @@ $body = @{question='PCR仪明天上午有空吗？'} | ConvertTo-Json
 Invoke-RestMethod "$root/assistant/ask" -Method Post -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) | ConvertTo-Json -Depth 5
 ```
 
-`POST /api/assistant/ask` 无需登录。请求 `{"question":"这台明天上午有空吗？","instrumentId":11}`。问题为去除首尾空白后 1～300 字符的字符串。可选正整数 `instrumentId` 用于详情页未指名设备的追问。参数无效返回 `400 {"message":"..."}`。以下为 200 示例（日期和时段仅示意）：
+`GET /api/assistant/status` 无需登录，不访问网关、不消耗额度。打开面板时检查一次。若配置有效且当前允许发起新请求，返回 `{"enabled":true,"model":"gpt-6.1-sol"}`，只有允许公开的型号才含 `model`。未配置、配置无效、忙碌、冷却或额度耗尽时返回 `{"enabled":false}`。状态只反映本地判定，不保证网关可达。状态异常时面板保留原有常用问题。
+
+`POST /api/assistant/ask` 无需登录。请求 `{"question":"这台明天上午有空吗？","instrumentId":11}`。问题为去除首尾空白后 1～300 字符的字符串。可选正整数 `instrumentId` 用于详情页未指名设备的追问。客户端不能指定模型或网关。参数无效返回 `400 {"message":"..."}`。以下为 200 示例（日期和时段仅示意）：
 
 ```json
 {
@@ -46,6 +48,7 @@ Invoke-RestMethod "$root/assistant/ask" -Method Post -ContentType 'application/j
 }
 ```
 
+- 仅当 `mode` 为 `ai` 且配置的模型在公开名单内时，响应才含顶层 `aiModel`（当前仅允许 `gpt-6.1-sol`）。来源标签以本次回答为准。模型只可返回单个大写英文意图标签，附加解释或其他文本将触发本地回退。
 - `answer` 按纯文本展示，两数组始终存在。链接由后端固定为 `/instruments`、`/guide`、`/news`、`/workspace/user`，工作台仍需登录。前端仅导航至受信本地路由。
 - 按已审核公开目录匹配名称、常用别名、型号、分类、校区和地点，最多返回 5 台。支持“扫描电镜在哪儿？”“明天北辰校区有哪些显微镜可约？”以及今天、后天、大后天、YYYY-MM-DD、上午（12 点前）、下午（12 点起）。未指定日期的空闲查询默认今天。一次查询一天，范围为北京时间今天至 +29 天。维护中（`MAINTENANCE`）无空闲时段。`AVAILABLE` 仅指设备状态。日期为 null 表示未查时段，有日期且开始时间为空表示所查范围无可用时段。
 - “最近有哪些公告？”显示最新三条标题。预约、取消、评价流程可问答。仅支持有限关键词和单一意图，不查询私人记录，不代办操作。目录和时段沿用本地服务，在内存中过滤候选设备，正式库、真实设备资料和图片仍待对接。

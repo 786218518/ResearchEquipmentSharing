@@ -16,6 +16,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
@@ -35,6 +36,17 @@ class AssistantIntegrationTest {
 
     private JsonNode ask(String question) throws Exception {
         return request(Map.of("question", question), 200);
+    }
+
+    @Test
+    void anonymousStatusAndAskCannotBeConfiguredByClient() throws Exception {
+        var response = mvc.perform(get("/api/assistant/status")).andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(response.getHeader("Cache-Control")).contains("no-store");
+        assertThat(json.readTree(response.getContentAsByteArray())).isEqualTo(json.valueToTree(Map.of("enabled", false)));
+        var reply = request(Map.of("question", "机器用完了去哪儿打分？", "model", "gpt-6.1-sol",
+                "baseUrl", "https://invalid.example"), 200);
+        assertThat(reply.path("mode").asText()).isEqualTo("local");
+        assertThat(reply.has("aiModel")).isFalse();
     }
 
     @Test
