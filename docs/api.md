@@ -4,7 +4,7 @@
 
 ## 通用约定
 
-- **返回格式**：直接返回对象或数组 JSON，无外层包装、无分页。列表无数据时返回 `[]`。
+- **返回格式**：默认直接返回对象或数组 JSON，无外层包装；新增的仪器分页接口（`GET /api/instruments/page`、`GET /api/manage/instruments/page`）返回分页对象 `{items,page,size,total,totalPages}`（管理分页额外含 `pendingCount`、`approvedCount`）。数组列表无数据时返回 `[]`，分页空结果 `totalPages=0`。
 - **错误格式**：返回非 `2xx` HTTP 状态码与 `{ "message": "中文错误信息" }`。
 - **鉴权方式**：登录返回 `{ "token": "...", "user": { ... } }`，后续受保护请求携带请求头 `Authorization: Bearer <token>`。
 - **时间与时区**：统一按北京时间（`Asia/Shanghai`），日期格式 `YYYY-MM-DD`，时间格式 `HH:mm`，时间戳 ISO 8601（如 `2026-12-27T16:40:00+08:00`）。
@@ -89,9 +89,11 @@ Invoke-RestMethod "$root/assistant/ask" -Method Post -ContentType 'application/j
 
 | 方法 | 路径 | 权限 | 参数 / 请求体 | 返回 |
 | --- | --- | --- | --- | --- |
-| GET | `/api/instruments` | 公开 | 可选查询参数：`q`, `category`, `unitId`, `campus`, `date` (`YYYY-MM-DD`, 当天至少有1个可约时段), `status` (`AVAILABLE`/`MAINTENANCE`) | `200 Instrument[]`（仅 `reviewStatus=APPROVED`） |
+| GET | `/api/instruments` | 公开 | 可选查询参数：`q`, `category`, `unitId`, `campus`, `date` (`YYYY-MM-DD`, 当天至少有1个可约时段), `status` (`AVAILABLE`/`MAINTENANCE`) | `200 Instrument[]`（仅 `reviewStatus=APPROVED`，按 `id` 升序） |
+| GET | `/api/instruments/page` | 公开 | 可选查询参数：`q`, `category`, `unitId`, `campus`, `date`, `status`, `sort`（`popular` 默认：预约数降序再 `id` 升序；`latest`：`id` 降序；`rating`：一位小数评分降序再评价数降序再 `id` 升序）, `page`（默认 `1`，`>=1`）, `size`（默认 `10`，`1..100`） | `200 {items:Instrument[],page,size,total,totalPages}`（数据库端计数与分页，日期条件在计数前生效；空结果 `totalPages=0`，合法超末页返回请求页与空 `items`；非法分页/枚举返回 `400`） |
 | GET | `/api/instruments/{id}` | 公开 | 无 | `200 Instrument`（未通过审核的仪器仅本单位 `UNIT` 或 `ADMIN` 可见，否则 `404`） |
 | GET | `/api/manage/instruments` | `UNIT`/`ADMIN` | 无 | `200 Instrument[]`（`UNIT` 仅本单位，`ADMIN` 全平台） |
+| GET | `/api/manage/instruments/page` | `UNIT`/`ADMIN` | 可选查询参数：`reviewStatus`（`PENDING`/`APPROVED`/`REJECTED`）, `page`（默认 `1`，`>=1`）, `size`（默认 `10`，`1..100`） | `200 {items:Instrument[],page,size,total,totalPages,pendingCount,approvedCount}`（按 `id` 降序；`pendingCount`/`approvedCount` 为当前角色可见范围内不受筛选或分页影响的总量；`UNIT` 仅本单位） |
 | POST | `/api/instruments` | `UNIT` | `{name,model,category,lab,campus,location,description,specs,imageKey,status,openStart,openEnd}` | `201 Instrument`（单位从登录推断，`reviewStatus=PENDING`） |
 | PUT | `/api/instruments/{id}` | `UNIT`（本单位） | 同上 | `200 Instrument`（修改后重置为 `PENDING` 待审核） |
 | POST | `/api/instruments/{id}/review` | `ADMIN` | `{approved:boolean,reason}` | `200 Instrument`（仅 `PENDING` 状态可审核；驳回必须填写 `reason`） |

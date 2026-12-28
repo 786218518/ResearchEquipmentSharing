@@ -88,8 +88,90 @@ const recorded = {
   questions: [],
   categoryQueries: [],
   slotQueries: [],
+  pageQueries: [],
+  managePageQueries: [],
+  fullListCalls: [],
   createdBodies: [],
   updatedBodies: []
+}
+
+const adminUser = {
+  id: 3,
+  username: 'admin',
+  name: '李主管',
+  role: 'ADMIN',
+  unitId: null,
+  unitName: null,
+  enabled: true
+}
+
+// Generate 533 extra approved items (total 535 public approved) + 11 pending items for unitId=2
+const bulkInstruments = [
+  ...Array.from({ length: 533 }, (_, i) => ({
+    id: 100 + i,
+    name: `批量表征设备-${String(i + 1).padStart(3, '0')}`,
+    model: `Bulk-${i + 1}`,
+    category: '材料表征',
+    unitId: 2,
+    unitName: '材料与器件实验中心',
+    lab: '表征实验室',
+    campus: '北辰校区',
+    location: '实验楼 C101',
+    description: '用于分页性能与边界测试的演示设备。',
+    specs: '分辨率：1.0 nm',
+    imageKey: 'materials',
+    status: 'AVAILABLE',
+    reviewStatus: 'APPROVED',
+    reason: null,
+    openStart: '09:00',
+    openEnd: '17:00',
+    rating: i < 4 ? 4.9 - i * 0.1 : 0,
+    reviewCount: i < 4 ? 5 - i : 0,
+    bookingCount: i === 0 ? 50 : (i % 7)
+  })),
+  ...Array.from({ length: 11 }, (_, i) => ({
+    id: 700 + i,
+    name: `待审设备-${String(i + 1).padStart(2, '0')}`,
+    model: `Pend-${i + 1}`,
+    category: '材料表征',
+    unitId: 2,
+    unitName: '材料与器件实验中心',
+    lab: '表征实验室',
+    campus: '北辰校区',
+    location: '实验楼 C202',
+    description: '用于管理分页与审核边界测试的待审设备。',
+    specs: '分辨率：2.0 nm',
+    imageKey: 'materials',
+    status: 'AVAILABLE',
+    reviewStatus: 'PENDING',
+    reason: null,
+    openStart: '09:00',
+    openEnd: '17:00',
+    rating: 0,
+    reviewCount: 0,
+    bookingCount: 0
+  }))
+]
+
+const allInstruments = [...seedInstruments, ...bulkInstruments]
+
+function parsePageParams(sp) {
+  const rawPage = sp.get('page')
+  const rawSize = sp.get('size')
+  const page = rawPage === null ? 1 : Number(rawPage)
+  const size = rawSize === null ? 10 : Number(rawSize)
+  if (!Number.isInteger(page) || page < 1 || !Number.isInteger(size) || size < 1 || size > 100) {
+    return null
+  }
+  return { page, size }
+}
+
+function paginate(list, page, size) {
+  const total = list.length
+  const totalPages = total === 0 ? 0 : Math.ceil(total / size)
+  const start = (page - 1) * size
+  const items = start >= total ? [] : list.slice(start, start + size)
+  return { items, page, size, total, totalPages }
 }
 
 const unitUser = {
@@ -168,8 +250,14 @@ const server = http.createServer(async (req, res) => {
       if (req.headers.authorization === 'Bearer unit-token') {
         return res.end(JSON.stringify(unitUser))
       }
+      if (req.headers.authorization === 'Bearer admin-token') {
+        return res.end(JSON.stringify(adminUser))
+      }
       res.statusCode = 401
       return res.end(JSON.stringify({ message: '未登录' }))
+    }
+    if (pathname === '/api/users') {
+      return res.end(JSON.stringify([unitUser, adminUser]))
     }
     if (pathname === '/api/feedback') {
       return res.end(JSON.stringify([]))
@@ -177,8 +265,40 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/bookings') {
       return res.end(JSON.stringify([]))
     }
+    if (pathname === '/api/manage/instruments/page' && req.method === 'GET') {
+      const pp = parsePageParams(url.searchParams)
+      if (!pp) {
+        res.statusCode = 400
+        return res.end(JSON.stringify({ message: '分页参数无效' }))
+      }
+      const reviewStatus = url.searchParams.get('reviewStatus') || ''
+      if (reviewStatus && !['PENDING', 'APPROVED', 'REJECTED'].includes(reviewStatus)) {
+        res.statusCode = 400
+        return res.end(JSON.stringify({ message: '审核状态无效' }))
+      }
+      const isAdmin = req.headers.authorization === 'Bearer admin-token'
+      const scoped = isAdmin ? allInstruments : allInstruments.filter((i) => i.unitId === 1)
+      const pendingCount = scoped.filter((i) => i.reviewStatus === 'PENDING').length
+      const approvedCount = scoped.filter((i) => i.reviewStatus === 'APPROVED').length
+      const filtered = scoped
+        .filter((i) => !reviewStatus || i.reviewStatus === reviewStatus)
+        .sort((a, b) => b.id - a.id)
+      recorded.managePageQueries.push({ role: isAdmin ? 'ADMIN' : 'UNIT', reviewStatus, ...pp })
+      return res.end(JSON.stringify({ ...paginate(filtered, pp.page, pp.size), pendingCount, approvedCount }))
+    }
     if (pathname === '/api/manage/instruments') {
+      recorded.fullListCalls.push('/api/manage/instruments')
       return res.end(JSON.stringify(seedInstruments))
+    }
+    const reviewMatch = pathname.match(/^\/api\/instruments\/(\d+)\/review$/)
+    if (reviewMatch && req.method === 'POST') {
+      const body = await readJsonBody(req)
+      const target = allInstruments.find((i) => i.id === Number(reviewMatch[1]))
+      if (target) {
+        target.reviewStatus = body?.approved ? 'APPROVED' : 'REJECTED'
+        target.reason = body?.approved ? null : (body?.reason || '')
+      }
+      return res.end(JSON.stringify(target || {}))
     }
     if (pathname === '/api/instruments' && req.method === 'POST') {
       const body = await readJsonBody(req)
@@ -186,7 +306,38 @@ const server = http.createServer(async (req, res) => {
       res.statusCode = 201
       return res.end(JSON.stringify({ ...body, id: 99, unitId: 1, unitName: '分析测试中心', reviewStatus: 'PENDING', rating: 0, reviewCount: 0, bookingCount: 0 }))
     }
+    if (pathname === '/api/instruments/page' && req.method === 'GET') {
+      const pp = parsePageParams(url.searchParams)
+      const sort = url.searchParams.get('sort') || 'popular'
+      if (!pp || !['popular', 'latest', 'rating'].includes(sort)) {
+        res.statusCode = 400
+        return res.end(JSON.stringify({ message: '参数无效' }))
+      }
+      const cat = url.searchParams.get('category') || ''
+      const q = (url.searchParams.get('q') || '').toLowerCase()
+      if (cat) recorded.categoryQueries.push(cat)
+      recorded.pageQueries.push({ cat, q, sort, ...pp })
+      const list = allInstruments.filter(
+        (i) =>
+          i.reviewStatus === 'APPROVED' &&
+          (!cat || i.category === cat) &&
+          (!q || i.name.toLowerCase().includes(q) || i.model.toLowerCase().includes(q))
+      )
+      if (sort === 'latest') {
+        list.sort((a, b) => b.id - a.id)
+      } else if (sort === 'rating') {
+        list.sort((a, b) => {
+          const ra = a.reviewCount > 0 ? Number(Number(a.rating).toFixed(1)) : 0
+          const rb = b.reviewCount > 0 ? Number(Number(b.rating).toFixed(1)) : 0
+          return rb - ra || (b.reviewCount || 0) - (a.reviewCount || 0) || a.id - b.id
+        })
+      } else {
+        list.sort((a, b) => (b.bookingCount || 0) - (a.bookingCount || 0) || a.id - b.id)
+      }
+      return res.end(JSON.stringify(paginate(list, pp.page, pp.size)))
+    }
     if (pathname === '/api/instruments' && req.method === 'GET') {
+      recorded.fullListCalls.push('/api/instruments')
       const cat = url.searchParams.get('category') || ''
       const q = (url.searchParams.get('q') || '').toLowerCase()
       if (cat) recorded.categoryQueries.push(cat)
@@ -430,7 +581,10 @@ try {
   await evalJs(`localStorage.setItem('res_portal_token', 'unit-token')`)
   await send('Page.navigate', { url: `${baseUrl}/workspace/unit` })
   await new Promise((r) => setTimeout(r, 800))
-  await evalJs(`Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === '编辑').click()`)
+  await evalJs(`(() => {
+    const tr = Array.from(document.querySelectorAll('tbody tr')).find(r => r.innerText.includes('场发射扫描电子显微镜'));
+    Array.from(tr.querySelectorAll('button')).find(b => b.textContent.trim() === '编辑').click();
+  })()`)
   await new Promise((r) => setTimeout(r, 300))
   const editEcho = await evalJs(`(() => {
     const selects = Array.from(document.querySelectorAll('.modal-panel select'));
@@ -443,6 +597,66 @@ try {
   assert.equal(recorded.updatedBodies.length, 1)
   assert.equal(recorded.updatedBodies[0].category, '显微成像')
   assert.equal(recorded.updatedBodies[0].imageKey, 'microscope')
+
+  // 3b. Pagination E2E: invalid huge page/size fallback, unsubmitted search input isolation, 535 items -> 54 pages, ellipsis, last page, size switch, sort/filter reset, detail back, admin pendingCount & clamp
+  const beforeHugeLen = recorded.pageQueries.length
+  await send('Page.navigate', { url: `${baseUrl}/instruments?page=2147483648&size=20xyz` })
+  await waitUntil(`document.querySelector('.pagination-bar')?.innerText.includes('共 535 条') && document.querySelector('.pagination-bar')?.innerText.includes('第 1 / 54 页') && document.querySelectorAll('.instrument-card').length === 10`)
+  const hugeReqs = recorded.pageQueries.slice(beforeHugeLen)
+  assert.ok(hugeReqs.length >= 1 && hugeReqs.every((q) => q.page === 1 && q.size === 10), `Expected huge page/size to normalize to page=1 size=10, got ${JSON.stringify(hugeReqs)}`)
+
+  // Typing in search box without submitting must NOT leak into pagination page 2
+  const beforeDraftLen = recorded.pageQueries.length
+  await evalJs(`(() => { const inp = document.querySelector('.search-input'); inp.value = '拉曼'; inp.dispatchEvent(new Event('input', { bubbles: true })); })()`)
+  await evalJs(`Array.from(document.querySelectorAll('.pg-num-btn')).find(b => b.textContent.trim() === '2').click()`)
+  await waitUntil(`location.search.includes('page=2') && document.querySelector('.pagination-bar')?.innerText.includes('第 2 / 54 页')`)
+  const draftReqs = recorded.pageQueries.slice(beforeDraftLen)
+  assert.ok(draftReqs.length >= 1 && draftReqs.every((q) => q.q === ''), `Expected unsubmitted search text not to leak into page 2 request, got ${JSON.stringify(draftReqs)}`)
+  assert.equal(await evalJs(`location.search.includes('q=')`), false, 'Unsubmitted search text must not enter URL on page change')
+
+  await send('Page.navigate', { url: `${baseUrl}/instruments` })
+  await waitUntil(`document.querySelector('.pagination-bar')?.innerText.includes('共 535 条') && document.querySelectorAll('.instrument-card').length === 10`)
+  const pgCheck1 = await evalJs(`({
+    hasEllipsis: Boolean(document.querySelector('.pg-ellipsis')),
+    text: document.querySelector('.pagination-bar')?.innerText.replace(/\\s+/g, ' ').trim()
+  })`)
+  assert.equal(pgCheck1.hasEllipsis, true, 'Expected ellipsis on 54-page list')
+  assert.ok(pgCheck1.text.includes('第 1 / 54 页'), `Expected page 1/54, got ${pgCheck1.text}`)
+
+  // Jump to last page (54) -> 5 items
+  await evalJs(`Array.from(document.querySelectorAll('.pg-num-btn')).find(b => b.textContent.trim() === '54').click()`)
+  await waitUntil(`location.search.includes('page=54') && document.querySelectorAll('.instrument-card').length === 5`)
+  // Switch sort to latest -> resets to page 1
+  await evalJs(`Array.from(document.querySelectorAll('.sort-tab')).find(b => b.textContent.includes('最新')).click()`)
+  await waitUntil(`location.search.includes('sort=latest') && !location.search.includes('page=') && document.querySelectorAll('.instrument-card').length === 10`)
+  // Switch size to 20 -> 27 pages
+  await evalJs(`(() => { const s = document.querySelector('.pg-size-select'); s.value = '20'; s.dispatchEvent(new Event('change')); })()`)
+  await waitUntil(`location.search.includes('size=20') && document.querySelector('.pagination-bar')?.innerText.includes('第 1 / 27 页') && document.querySelectorAll('.instrument-card').length === 20`)
+  // Navigate to detail -> back restores size=20 & sort=latest
+  const firstDetailHref = await evalJs(`document.querySelector('.instrument-card a.row-title')?.getAttribute('href')`)
+  const firstDetailPath = firstDetailHref.split('?')[0]
+  await evalJs(`document.querySelector('.instrument-card a.row-title').click()`)
+  await waitUntil(`location.pathname === ${JSON.stringify(firstDetailPath)}`)
+  assert.ok(recorded.pageQueries.some((q) => q.sort === 'rating' && q.page === 1 && q.size === 5), 'Expected detail sidebar high-rating request /api/instruments/page?sort=rating&page=1&size=5')
+  await evalJs(`history.back()`)
+  await waitUntil(`location.pathname === '/instruments' && location.search.includes('size=20') && location.search.includes('sort=latest')`)
+
+  // Admin workspace: 11 pending items across 2 pages, approving the single item on page 2 clamps back to page 1
+  await evalJs(`localStorage.setItem('res_portal_token', 'admin-token')`)
+  await send('Page.navigate', { url: `${baseUrl}/workspace/admin` })
+  await waitUntil(`document.querySelector('.tabs')?.innerText.includes('仪器审核')`)
+  await evalJs(`Array.from(document.querySelectorAll('.tabs button')).find(b => b.textContent.includes('仪器审核')).click()`)
+  await waitUntil(`document.querySelector('.pagination-bar')?.innerText.includes('共 11 条') && document.querySelectorAll('tbody tr').length === 10`)
+  await evalJs(`Array.from(document.querySelectorAll('.pg-num-btn')).find(b => b.textContent.trim() === '2').click()`)
+  await waitUntil(`document.querySelector('.pagination-bar')?.innerText.includes('第 2 / 2 页') && document.querySelectorAll('tbody tr').length === 1`)
+  await evalJs(`Array.from(document.querySelectorAll('tbody tr button')).find(b => b.textContent.trim() === '通过').click()`)
+  await waitUntil(`document.querySelector('.pagination-bar')?.innerText.includes('第 1 / 1 页') && document.querySelector('.pagination-bar')?.innerText.includes('共 10 条')`)
+  const adminBadge = await evalJs(`Array.from(document.querySelectorAll('.tabs button')).find(b => b.textContent.includes('仪器审核'))?.querySelector('.tab-count')?.textContent.trim()`)
+  assert.equal(adminBadge, '10', `Expected admin pending badge 10 after approving 1 of 11, got ${adminBadge}`)
+  assert.equal(recorded.fullListCalls.length, 0, `Expected zero full-list instrument API calls, got: ${recorded.fullListCalls.join(',')}`)
+
+  // Restore unit token for mobile checks below
+  await evalJs(`localStorage.setItem('res_portal_token', 'unit-token')`)
 
   // 4. Mobile viewport overflow checks (390x844) + scroll to trigger lazy images
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })

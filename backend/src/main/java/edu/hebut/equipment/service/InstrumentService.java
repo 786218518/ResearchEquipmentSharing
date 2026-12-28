@@ -4,10 +4,14 @@ import edu.hebut.equipment.config.ApiException;
 import edu.hebut.equipment.model.Constants;
 import edu.hebut.equipment.model.Dtos.InstrumentDto;
 import edu.hebut.equipment.model.Dtos.InstrumentRequest;
+import edu.hebut.equipment.model.Dtos.ManageInstrumentPageResponse;
+import edu.hebut.equipment.model.Dtos.PageResponse;
 import edu.hebut.equipment.model.Dtos.ReviewRequest;
 import edu.hebut.equipment.model.Dtos.SlotDto;
 import edu.hebut.equipment.model.Dtos.UnitDto;
 import edu.hebut.equipment.model.Dtos.UserDto;
+import edu.hebut.equipment.model.PageUtils;
+import edu.hebut.equipment.model.PageUtils.PageQuery;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -39,11 +43,32 @@ public class InstrumentService {
             SELECT i.id, i.name, i.model, i.category, i.unit_id, u.name AS unit_name,
                    i.lab, i.campus, i.location, i.description, i.specs, i.image_key,
                    i.status, i.review_status, i.reason, i.open_start, i.open_end,
-                   COALESCE((SELECT AVG(r.score) FROM ratings r WHERE r.instrument_id = i.id), 0) AS avg_rating,
+                   COALESCE((SELECT AVG(r.score * 1.0) FROM ratings r WHERE r.instrument_id = i.id), 0) AS avg_rating,
                    (SELECT COUNT(*) FROM ratings r WHERE r.instrument_id = i.id) AS review_count,
                    (SELECT COUNT(*) FROM bookings b WHERE b.instrument_id = i.id AND b.status IN ('PENDING', 'APPROVED', 'COMPLETED')) AS booking_count
             FROM instruments i
             JOIN units u ON u.id = i.unit_id
+            """;
+
+    private static final Set<String> VALID_REVIEW_STATUSES = Set.of(
+            Constants.REVIEW_PENDING,
+            Constants.REVIEW_APPROVED,
+            Constants.REVIEW_REJECTED
+    );
+
+    private static final Set<String> VALID_PUBLIC_SORTS = Set.of("popular", "latest", "rating");
+
+    private static final String HOURS_TABLE_SQL = """
+            (
+                SELECT '00:00' AS slot_start UNION ALL SELECT '01:00' UNION ALL SELECT '02:00' UNION ALL
+                SELECT '03:00' UNION ALL SELECT '04:00' UNION ALL SELECT '05:00' UNION ALL
+                SELECT '06:00' UNION ALL SELECT '07:00' UNION ALL SELECT '08:00' UNION ALL
+                SELECT '09:00' UNION ALL SELECT '10:00' UNION ALL SELECT '11:00' UNION ALL
+                SELECT '12:00' UNION ALL SELECT '13:00' UNION ALL SELECT '14:00' UNION ALL
+                SELECT '15:00' UNION ALL SELECT '16:00' UNION ALL SELECT '17:00' UNION ALL
+                SELECT '18:00' UNION ALL SELECT '19:00' UNION ALL SELECT '20:00' UNION ALL
+                SELECT '21:00' UNION ALL SELECT '22:00' UNION ALL SELECT '23:00'
+            ) hs
             """;
 
     private static final RowMapper<InstrumentDto> INSTRUMENT_MAPPER = (rs, i) -> {
@@ -98,27 +123,93 @@ public class InstrumentService {
             String dateStr,
             String status
     ) {
-        StringBuilder sql = new StringBuilder(INSTRUMENT_SELECT)
-                .append(" WHERE i.review_status = 'APPROVED'");
+        SqlFilter filter = buildPublicFilter(q, category, unitId, campus, dateStr, status);
+        if (filter.alwaysEmpty()) {
+            return List.of();
+        }
+        String sql = INSTRUMENT_SELECT + filter.whereSql() + " ORDER BY i.id ASC";
+        return jdbc.query(sql, INSTRUMENT_MAPPER, filter.params().toArray());
+    }
+
+    public PageResponse<InstrumentDto> listPublicPage(
+            String q,
+            String category,
+            Long unitId,
+            String campus,
+            String dateStr,
+            String status,
+            String sort,
+            Integer pageParam,
+            Integer sizeParam
+    ) {
+        PageQuery pq = PageUtils.validate(pageParam, sizeParam);
+        String orderBy = resolvePublicOrderBy(sort);
+        SqlFilter filter = buildPublicFilter(q, category, unitId, campus, dateStr, status);
+        if (filter.alwaysEmpty()) {
+            return new PageResponse<>(List.of(), pq.page(), pq.size(), 0L, 0);
+        }
+
+        Long totalObj = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM instruments i" + filter.whereSql(),
+                Long.class,
+                filter.params().toArray()
+        );
+        long total = totalObj == null ? 0L : totalObj;
+        int totalPages = PageUtils.computeTotalPages(total, pq.size());
+        if (total == 0 || pq.offset() >= total) {
+            return new PageResponse<>(List.of(), pq.page(), pq.size(), total, totalPages);
+        }
+
+        List<Object> pageParams = new ArrayList<>(filter.params());
+        pageParams.add(pq.size());
+        pageParams.add(pq.offset());
+        String dataSql = "SELECT * FROM (" + INSTRUMENT_SELECT + filter.whereSql() + ") t"
+                + " ORDER BY " + orderBy
+                + " LIMIT ? OFFSET ?";
+        List<InstrumentDto> items = jdbc.query(dataSql, INSTRUMENT_MAPPER, pageParams.toArray());
+        return new PageResponse<>(items, pq.page(), pq.size(), total, totalPages);
+    }
+
+    private String resolvePublicOrderBy(String sort) {
+        String s = (sort == null || sort.isBlank()) ? "popular" : sort.trim();
+        if (!VALID_PUBLIC_SORTS.contains(s)) {
+            throw ApiException.badRequest("排序参数无效，仅支持 popular、latest 或 rating");
+        }
+        return switch (s) {
+            case "latest" -> "t.id DESC";
+            case "rating" -> "ROUND(t.avg_rating, 1) DESC, t.review_count DESC, t.id ASC";
+            default -> "t.booking_count DESC, t.id ASC";
+        };
+    }
+
+    private SqlFilter buildPublicFilter(
+            String q,
+            String category,
+            Long unitId,
+            String campus,
+            String dateStr,
+            String status
+    ) {
+        StringBuilder where = new StringBuilder(" WHERE i.review_status = 'APPROVED'");
         List<Object> params = new ArrayList<>();
 
         if (q != null && !q.isBlank()) {
             String like = "%" + q.trim() + "%";
-            sql.append(" AND (i.name LIKE ? OR i.model LIKE ? OR i.description LIKE ?)");
+            where.append(" AND (i.name LIKE ? OR i.model LIKE ? OR i.description LIKE ?)");
             params.add(like);
             params.add(like);
             params.add(like);
         }
         if (category != null && !category.isBlank()) {
-            sql.append(" AND i.category = ?");
+            where.append(" AND i.category = ?");
             params.add(category.trim());
         }
         if (unitId != null) {
-            sql.append(" AND i.unit_id = ?");
+            where.append(" AND i.unit_id = ?");
             params.add(unitId);
         }
         if (campus != null && !campus.isBlank()) {
-            sql.append(" AND i.campus = ?");
+            where.append(" AND i.campus = ?");
             params.add(campus.trim());
         }
         if (status != null && !status.isBlank()) {
@@ -126,19 +217,44 @@ public class InstrumentService {
             if (!Constants.VALID_INSTRUMENT_STATUSES.contains(s)) {
                 throw ApiException.badRequest("仪器状态参数无效");
             }
-            sql.append(" AND i.status = ?");
+            where.append(" AND i.status = ?");
             params.add(s);
         }
-        sql.append(" ORDER BY i.id ASC");
-
-        List<InstrumentDto> list = jdbc.query(sql.toString(), INSTRUMENT_MAPPER, params.toArray());
         if (dateStr != null && !dateStr.isBlank()) {
             LocalDate date = parseDate(dateStr.trim());
-            list = list.stream()
-                    .filter(inst -> hasAvailableSlot(inst, date))
-                    .toList();
+            LocalDateTime now = LocalDateTime.now(clock);
+            LocalDate today = now.toLocalDate();
+            LocalDate maxDate = today.plusDays(29);
+            if (date.isBefore(today) || date.isAfter(maxDate)) {
+                return new SqlFilter(where.toString(), params, true);
+            }
+            String minSlotStart;
+            if (date.equals(today)) {
+                int nextHour = now.getHour() + 1;
+                if (nextHour >= 24) {
+                    return new SqlFilter(where.toString(), params, true);
+                }
+                minSlotStart = LocalTime.of(nextHour, 0).format(TIME_FMT);
+            } else {
+                minSlotStart = "00:00";
+            }
+            where.append(" AND i.status = 'AVAILABLE'");
+            where.append(" AND EXISTS (SELECT 1 FROM ").append(HOURS_TABLE_SQL)
+                    .append(" WHERE hs.slot_start >= i.open_start")
+                    .append(" AND hs.slot_start < i.open_end")
+                    .append(" AND hs.slot_start >= ?")
+                    .append(" AND NOT EXISTS (SELECT 1 FROM bookings b")
+                    .append(" WHERE b.instrument_id = i.id")
+                    .append(" AND b.booking_date = ?")
+                    .append(" AND b.start_time = hs.slot_start")
+                    .append(" AND b.status IN ('PENDING', 'APPROVED', 'COMPLETED')))");
+            params.add(minSlotStart);
+            params.add(Date.valueOf(date));
         }
-        return list;
+        return new SqlFilter(where.toString(), params, false);
+    }
+
+    private record SqlFilter(String whereSql, List<Object> params, boolean alwaysEmpty) {
     }
 
     public InstrumentDto getById(Long id, UserDto currentUser) {
@@ -174,6 +290,84 @@ public class InstrumentService {
             );
         }
         throw ApiException.forbidden("无权查看管理仪器列表");
+    }
+
+    public ManageInstrumentPageResponse listManagePage(
+            UserDto user,
+            String reviewStatus,
+            Integer pageParam,
+            Integer sizeParam
+    ) {
+        boolean isAdmin = Constants.ROLE_ADMIN.equals(user.role());
+        boolean isUnit = Constants.ROLE_UNIT.equals(user.role());
+        if (!isAdmin && !isUnit) {
+            throw ApiException.forbidden("无权查看管理仪器列表");
+        }
+        PageQuery pq = PageUtils.validate(pageParam, sizeParam);
+        String statusFilter = null;
+        if (reviewStatus != null && !reviewStatus.isBlank()) {
+            String trimmed = reviewStatus.trim();
+            if (!VALID_REVIEW_STATUSES.contains(trimmed)) {
+                throw ApiException.badRequest("审核状态参数无效，仅支持 PENDING、APPROVED 或 REJECTED");
+            }
+            statusFilter = trimmed;
+        }
+        if (isUnit && user.unitId() == null) {
+            return new ManageInstrumentPageResponse(List.of(), pq.page(), pq.size(), 0L, 0, 0L, 0L);
+        }
+
+        StringBuilder scopeWhere = new StringBuilder();
+        List<Object> scopeParams = new ArrayList<>();
+        if (isUnit) {
+            scopeWhere.append(" WHERE i.unit_id = ?");
+            scopeParams.add(user.unitId());
+        }
+
+        long[] counts = jdbc.queryForObject(
+                """
+                SELECT
+                    COALESCE(SUM(CASE WHEN i.review_status = 'PENDING' THEN 1 ELSE 0 END), 0) AS pending_count,
+                    COALESCE(SUM(CASE WHEN i.review_status = 'APPROVED' THEN 1 ELSE 0 END), 0) AS approved_count
+                FROM instruments i
+                """ + scopeWhere,
+                (rs, i) -> new long[]{rs.getLong("pending_count"), rs.getLong("approved_count")},
+                scopeParams.toArray()
+        );
+        long pendingCount = counts == null ? 0L : counts[0];
+        long approvedCount = counts == null ? 0L : counts[1];
+
+        StringBuilder filterWhere = new StringBuilder(scopeWhere);
+        List<Object> filterParams = new ArrayList<>(scopeParams);
+        if (statusFilter != null) {
+            filterWhere.append(filterWhere.isEmpty() ? " WHERE " : " AND ")
+                    .append("i.review_status = ?");
+            filterParams.add(statusFilter);
+        }
+
+        Long totalObj = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM instruments i" + filterWhere,
+                Long.class,
+                filterParams.toArray()
+        );
+        long total = totalObj == null ? 0L : totalObj;
+        int totalPages = PageUtils.computeTotalPages(total, pq.size());
+        if (total == 0 || pq.offset() >= total) {
+            return new ManageInstrumentPageResponse(
+                    List.of(), pq.page(), pq.size(), total, totalPages, pendingCount, approvedCount
+            );
+        }
+
+        List<Object> pageParams = new ArrayList<>(filterParams);
+        pageParams.add(pq.size());
+        pageParams.add(pq.offset());
+        List<InstrumentDto> items = jdbc.query(
+                INSTRUMENT_SELECT + filterWhere + " ORDER BY i.id DESC LIMIT ? OFFSET ?",
+                INSTRUMENT_MAPPER,
+                pageParams.toArray()
+        );
+        return new ManageInstrumentPageResponse(
+                items, pq.page(), pq.size(), total, totalPages, pendingCount, approvedCount
+        );
     }
 
     @Transactional
@@ -333,10 +527,6 @@ public class InstrumentService {
         if (user.unitId() == null || !user.unitId().equals(inst.unitId())) {
             throw ApiException.forbidden("只能管理本单位仪器");
         }
-    }
-
-    private boolean hasAvailableSlot(InstrumentDto inst, LocalDate date) {
-        return computeSlots(inst, date).stream().anyMatch(SlotDto::available);
     }
 
     private List<SlotDto> computeSlots(InstrumentDto inst, LocalDate date) {

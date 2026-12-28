@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1050" viewBox="0 0 1400 1050" text-anchor="middle" font-family="Microsoft YaHei, Noto Sans CJK SC, PingFang SC, sans-serif" role="img" aria-labelledby="title desc">
+<title id="title">科研设备共享平台系统用例图</title>
+<desc id="desc">普通用户参与四项用例，管理单位参与两项用例并在拒绝预约时填写理由，主管部门参与六项用例。</desc>
+<rect width="1400" height="1050" fill="#fff"/><rect x="184" y="26" width="1032" height="998" fill="white" stroke="#385677" stroke-width="2"/><rect x="185" y="27" width="1030" height="84" fill="#173859"/>
+<text x="700" y="80" font-size="32" fill="#FFFFFF" font-weight="700">科研设备共享平台 · 系统用例图</text>
+<path id="association01" d="M 110 354 L 280 185" stroke="#70849A" stroke-width="2" fill="none" />
+<g id="uc01"><ellipse cx="464" cy="185" rx="184" ry="44" stroke="#5488BF" stroke-width="2" fill="#EFF6FF"/>
+<text x="464" y="181" font-size="22" fill="#195BA3" font-weight="700">01　搜索仪器</text>
+<text x="464" y="206" font-size="16" fill="#3B526A" font-weight="400">按分类、校区和可约日期筛选</text>
+</g>
+<path id="association02" d="M 110 354 L 280 298" stroke="#70849A" stroke-width="2" fill="none" />
+<g id="uc02"><ellipse cx="464" cy="298" rx="184" ry="44" stroke="#5488BF" stroke-width="2" fill="#EFF6FF"/>
+<text x="464" y="294" font-size="22" fill="#195BA3" font-weight="700">02　查看仪器信息</text>
+<text x="464" y="319" font-size="16" fill="#3B526A" font-weight="400">查看型号、地点与开放时段</text>
+</g>
+<path id="association03" d="M 110 354 L 280 411" stroke="#70849A" stroke-width="2" fill="none" />
+<g id="uc03"><ellipse cx="464" cy="411" rx="184" ry="44" stroke="#5488BF" stroke-width="2" fill="#EFF6FF"/>
+<text x="464" y="407" font-size="22" fill="#195BA3" font-weight="700">03　预约仪器</text>
+<text x="464" y="432" font-size="16" fill="#3B526A" font-weight="400">在周历选择空闲时段并提交</text>
+</g>
+<path id="association04" d="M 110 354 L 280 524" stroke="#70849A" stroke-width="2" fill="none" />
+<g id="uc04"><ellipse cx="464" cy="524" rx="184" ry="44" stroke="#5488BF" stroke-width="2" fill="#EFF6FF"/>
+<text x="464" y="520" font-size="22" fill="#195BA3" font-weight="700">04　评价订单</text>
+<text x="464" y="545" font-size="16" fill="#3B526A" font-weight="400">本人已完成的预约可评价一次</text>
+</g>
+<path id="association05" d="M 110 713 L 280 656" stroke="#70849A" stroke-width="2" fill="none" />
+<g id="uc05"><ellipse cx="464" cy="656" rx="184" ry="44" stroke="#349389" stroke-width="2" fill="#EDF9F6"/>
+<text x="464" y="652" font-size="22" fill="#096D68" font-weight="700">05　填报仪器信息</text>
+<text x="464" y="677" font-size="16" fill="#3B526A" font-weight="400">新增或编辑后提交审核</text>
+</g>
+<path id="association06" d="M 110 713 L 280 769" stroke="#70849A" stroke-width="2" fill="none" />
+<g id="uc06"><ellipse cx="464" cy="769" rx="184" ry="44" stroke="#349389" stroke-width="2" fill="#EDF9F6"/>
+<text x="464" y="765" font-size="22" fill="#096D68" font-weight="700">06　审核预约订单</text>
+<text x="464" y="790" font-size="16" fill="#3B526A" font-weight="400">审批本单位仪器的预约申请</text>
+</g>
+<g id="uc07"><ellipse cx="464" cy="947" rx="184" ry="44" stroke="#349389" stroke-width="2" fill="#EDF9F6"/>
+<text x="464" y="943" font-size="22" fill="#096D68" font-weight="700">07　填写拒绝理由</text>
+<text x="464" y="968" font-size="16" fill="#3B526A" font-weight="400">申请人可见理由，时段释放</text>
+</g>
+<path id="association08" d="M 1290 512 L 1120 185" stroke="#70849A" stroke-width="2" fill="none" />
+<g id="uc08"><ellipse cx="936" cy="185" rx="184" ry="44" stroke="#777BB9" stroke-width="2" fill="#F4F4FF"/>
+<text x="936" y="181" font-size="22" fill="#474B91" font-weight="700">08　管理普通用户</text>
+<text x="936" y="206" font-size="16" fill="#3B526A" font-weight="400">启用或停用普通用户账号</text>
+</g>
+<path id="association09" d="M 1290 512 L 1120 316" stroke="#70849A" stroke-width="2" fill="none" />
+<g id="uc09"><ellipse cx="936" cy="316" rx="184" ry="44" stroke="#777BB9" stroke-width="2" fill="#F4F4FF"/>
+<text x="936" y="312" font-size="22" fill="#474B91" font-weight="700">09　管理单位用户</text>
+<text x="936" y="337" font-size="16" fill="#3B526A" font-weight="400">启用或停用管理单位账号</text>
+</g>
+<path id="association10" d="M 1290 512 L 1120 447" stroke="#70849A" stroke-width="2" fill="none" />
+<g id="uc10"><ellipse cx="936" cy="447" rx="184" ry="44" stroke="#777BB9" stroke-width="2" fill="#F4F4FF"/>
+<text x="936" y="443" font-size="22" fill="#474B91" font-weight="700">10　审核仪器信息</text>
+<text x="936" y="468" font-size="16" fill="#3B526A" font-weight="400">通过后公开，驳回须说明理由</text>
+</g>
+<path id="association11" d="M 1290 512 L 1120 578" stroke="#70849A" stroke-width="2" fill="none" />
+<g id="uc11"><ellipse cx="936" cy="578" rx="184" ry="44" stroke="#777BB9" stroke-width="2" fill="#F4F4FF"/>
+<text x="936" y="574" font-size="22" fill="#474B91" font-weight="700">11　统计仪器数据</text>
+<text x="936" y="599" font-size="16" fill="#3B526A" font-weight="400">查看仪器总数、分类与预约热度</text>
+</g>
+<path id="association12" d="M 1290 512 L 1120 709" stroke="#70849A" stroke-width="2" fill="none" />
+<g id="uc12"><ellipse cx="936" cy="709" rx="184" ry="44" stroke="#777BB9" stroke-width="2" fill="#F4F4FF"/>
+<text x="936" y="705" font-size="22" fill="#474B91" font-weight="700">12　发布动态信息</text>
+<text x="936" y="730" font-size="16" fill="#3B526A" font-weight="400">发布通知公告，供公众查阅</text>
+</g>
+<path id="association13" d="M 1290 512 L 1120 840" stroke="#70849A" stroke-width="2" fill="none" />
+<g id="uc13"><ellipse cx="936" cy="840" rx="184" ry="44" stroke="#777BB9" stroke-width="2" fill="#F4F4FF"/>
+<text x="936" y="836" font-size="22" fill="#474B91" font-weight="700">13　传达改进建议</text>
+<text x="936" y="861" font-size="16" fill="#3B526A" font-weight="400">在平台内收集并回复意见</text>
+</g>
+<g id="role0" stroke="#195BA3" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="3.6" transform="translate(76 354)"><circle cy="-34" r="15"/><path d="M0 -19V17 M-34 0H34 M-30 50L0 17L30 50"/></g>
+<text x="76" y="441" font-size="22" fill="#195BA3" font-weight="700">普通用户</text>
+<g id="role1" stroke="#096D68" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="3.6" transform="translate(76 713)"><circle cy="-34" r="15"/><path d="M0 -19V17 M-34 0H34 M-30 50L0 17L30 50"/></g>
+<text x="76" y="800" font-size="22" fill="#096D68" font-weight="700">管理单位</text>
+<g id="role2" stroke="#474B91" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="3.6" transform="translate(1324 512)"><circle cy="-34" r="15"/><path d="M0 -19V17 M-34 0H34 M-30 50L0 17L30 50"/></g>
+<text x="1324" y="599" font-size="22" fill="#474B91" font-weight="700">主管部门</text>
+<path id="extend" d="M464 903V813" stroke="#096D68" stroke-width="2" fill="none" stroke-dasharray="10 8"/>
+<path d="M455 829L464 814L473 829" stroke="#096D68" stroke-width="2.2" fill="none"/>
+<text x="541" y="851" font-size="18" fill="#096D68" font-weight="700">«extend»</text>
+<text x="541" y="878" font-size="16" fill="#3B526A" font-weight="400">[拒绝预约时]</text>
+<path id="annotation" d="M936 884V915" stroke="#8795AC" stroke-width="2" fill="none" stroke-dasharray="5 5"/>
+<path d="M752 915H1104L1120 931V991H752Z M1104 915V931H1120" fill="#F9FAFD" stroke="#8795AC" stroke-width="1.5"/>
+<text x="936" y="947" font-size="17" fill="#364B66" font-weight="400">由主管部门人工对外转达</text>
+<text x="936" y="971" font-size="17" fill="#364B66" font-weight="400">平台不自动上报</text>
+</svg>

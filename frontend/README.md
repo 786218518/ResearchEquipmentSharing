@@ -89,6 +89,18 @@ node tests/e2e-live.mjs
 
 通过隔离校验后，脚本先在 1440 和 390 宽度以访客身份检查本地助手。它会查明天北辰校区的可约显微镜，核对首台设备的卡片时段与实际日历，检查详情页上下文、最新公告、取消预约说明到登录页的跳转与横向溢出，再执行原有 16 步。可选的 `E2E_SHOT_DIR` 用于保存截图，其中 `assistant-1440-result.png` 和 `assistant-390-result.png` 为查询结果。
 
+### 三工作台与管理员专项验收（`e2e-admin.mjs`，仅限隔离 H2 环境）
+
+在已启动隔离 H2 后端和前端代理的前提下（与上方端口同步）：
+
+```powershell
+cd frontend
+$env:E2E_API_URL = "http://127.0.0.1:18080"; $env:E2E_BASE_URL = "http://127.0.0.1:5173"; node tests/e2e-admin.mjs
+```
+
+- 仅限本机回环地址使用，同样校验直连与代理的 `/api/_test/isolation` 返回同一 `h2-mem` 实例标识，切勿连接正式服务或数据库。
+- 覆盖范围：三角色与未登录路由守卫、三工作台主要按钮与筛选/空状态、单位驳回预约与主管驳回仪器的空理由拦截、主管统计页与 `/api/stats` 和 `/api/bookings` 一致性、公告列表、反馈回复空内容拦截，以及普通账号（`zhangwei`）与单位账号（`unit2`）停用后的旧令牌 `401` 失效、重新登录 `403` 拦截与恢复启用。
+
 ## 当前验证现状
 
 - **已通过**：`npm ci`、`npm test`、`npm run build`、`tests/e2e-smoke.mjs`，以及隔离 H2 环境下的 `tests/e2e-live.mjs`（18 步，含 2 个助手场景和原有 16 步）。
@@ -133,5 +145,6 @@ node tests/e2e-live.mjs
 - **分类与配图键约定**：`category` 统一使用中文（`显微成像`、`光谱分析`、`色谱质谱`、`材料表征`、`生命科学`、`其他仪器`）；`imageKey` 使用英文键（`microscope` 等）。
 - **预留字段 `imageUrl` 与 `imageUrls`**：卡片支持可选 `imageUrl`，详情页多图画廊支持 `imageUrl` 与可选 `imageUrls: string[]`（经 `getSafeSameOriginImageUrl` 严格校验同源相对路径），缺失或加载失败单次回退至本地示意图。
 - **统计扩展字段**：`GET /api/stats` 支持 `trend`（近 30 日预约趋势，按预约使用日补零）、`unitUsage`（院级单位预约）、`statusCounts`（`AVAILABLE`/`MAINTENANCE`）；缺失时展示真实空状态，不暴露字段名或伪造数字。
-- **通用协议**：接口统一使用相对路径 `/api`，无外层包装、无分页；认证头 `Authorization: Bearer <token>`（令牌键 `res_portal_token`）；错误返回 `{ message }` 中文提示。
+- **通用协议**：接口统一使用相对路径 `/api`，无外层包装；原列表接口返回数组保持兼容，新增分页接口返回 `{ items, page, size, total, totalPages }`；认证头 `Authorization: Bearer <token>`（令牌键 `res_portal_token`）；错误返回 `{ message }` 中文提示。
 - **日期传递与页签直达**：列表页“立即预约”会携带 `tab=booking`（及可选 `date=YYYY-MM-DD`）直达详情页“预约时间”页签并贯穿登录回跳。
+- **仪器分页接口**：预约大厅、详情页高分推荐、单位设备管理与主管仪器审核均已切换为服务端分页（`GET /api/instruments/page`、`GET /api/manage/instruments/page`），共用组件 `PaginationBar.vue`（默认每页 10 条，可选 20/50，支持页码省略号、总数、键盘与移动端适配）。筛选、排序与每页条数变化会重置回第 1 页；预约大厅 URL 同步 `page`/`size`/`sort` 与筛选条件以支持刷新和浏览器前进/后退。管理分页额外返回当前角色可见范围内不受筛选/分页影响的 `pendingCount` 与 `approvedCount`。**上线顺序：请先部署支持分页接口的后端，再更新前端。** 原全量数组接口保持兼容，运行 `npm test` 会同时执行 `contract.test.mjs` 与 `pagination.test.mjs`。

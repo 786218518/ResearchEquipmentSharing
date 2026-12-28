@@ -216,7 +216,7 @@ node tests/e2e-live.mjs
 ### 8.2 分类、图片键与预留字段
 
 - **分类与 `imageKey`**：`显微成像` -> `microscope`，`光谱分析` -> `spectroscopy`，`色谱质谱` -> `chromatography`，`材料表征` -> `materials`，`生命科学` -> `biology`，`其他仪器` -> `other`。
-- **请求/响应中 `category` 统一使用中文**，接口直接返回对象或数组 JSON（无外层包装、无分页），错误统一返回 `{ "message": "中文说明" }`。
+- **请求/响应中 `category` 统一使用中文**，原有接口直接返回对象或数组 JSON（无外层包装）；新增 `GET /api/instruments/page` 与 `GET /api/manage/instruments/page` 提供 MySQL 8 / H2 兼容的数据库分页（详见 [api.md](api.md#仪器管理与检索)），错误统一返回 `{ "message": "中文说明" }`。
 - **可选同源图片字段**：卡片支持 `imageUrl`，详情页画廊支持 `imageUrl` 与 `imageUrls: string[]`（仅接受严格同源相对路径如 `/equipment-images/xxx.jpg`，失败单次回退本地 SVG/环境示意图）。
 
 ### 8.3 统计口径与演示数据声明

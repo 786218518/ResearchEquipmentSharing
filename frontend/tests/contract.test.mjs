@@ -12,7 +12,10 @@ import {
   resolveImageKey
 } from '../src/constants/domain.js'
 
-import { getSafeSameOriginImageUrl as isSafeSameOriginImageUrl } from '../src/utils/url.js'
+import {
+  getSafeSameOriginImageUrl as isSafeSameOriginImageUrl,
+  getSafeRedirectPath
+} from '../src/utils/url.js'
 
 const SEED_APPROVED_INSTRUMENTS = [
   { name: '场发射扫描电子显微镜', model: 'GeminiSEM 500', category: '显微成像', imageKey: 'microscope' },
@@ -129,4 +132,17 @@ test('assistant allows only public links and the exact guarded user workspace, w
   assert.deepEqual(links.map(link => link.path), ['/guide', '/instruments/3', '/news', '/workspace/user'])
   assert.deepEqual(instruments.map(item => item.availableStarts), [['09:00'], [], [], [], ['09:00']])
   assert.throws(() => parseAnswer({ ...answer, mode: 'unknown' }))
+})
+
+test('safe redirect validator preserves valid booking redirects and rejects external or auth-loop paths', () => {
+  assert.equal(getSafeRedirectPath('/instruments/1?tab=booking&date=2026-12-30'), '/instruments/1?tab=booking&date=2026-12-30')
+  assert.equal(getSafeRedirectPath('/workspace/user'), '/workspace/user')
+  assert.equal(getSafeRedirectPath('//evil.example/phish'), '')
+  assert.equal(getSafeRedirectPath('/\\evil.example/phish'), '')
+  assert.equal(getSafeRedirectPath('https://evil.example/phish'), '')
+  assert.equal(getSafeRedirectPath('javascript:alert(1)'), '')
+  assert.equal(getSafeRedirectPath('/login'), '')
+  assert.equal(getSafeRedirectPath('/register?redirect=/'), '')
+  assert.equal(getSafeRedirectPath('/instruments/1\nfoo'), '')
+  assert.equal(getSafeRedirectPath(''), '')
 })
