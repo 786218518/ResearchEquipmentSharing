@@ -18,10 +18,12 @@ export const unitApi = {
 
 export const instrumentApi = {
   list: (params) => request('/instruments', { params }),
+  page: (params) => request('/instruments/page', { params }),
   get: (id) => request(`/instruments/${id}`),
   slots: (id, date) => request(`/instruments/${id}/slots`, { params: { date } }),
   ratings: (id) => request(`/instruments/${id}/ratings`),
   manageList: () => request('/manage/instruments'),
+  managePage: (params) => request('/manage/instruments/page', { params }),
   create: (payload) => request('/instruments', { method: 'POST', body: payload }),
   update: (id, payload) => request(`/instruments/${id}`, { method: 'PUT', body: payload }),
   review: (id, payload) => request(`/instruments/${id}/review`, { method: 'POST', body: payload }),

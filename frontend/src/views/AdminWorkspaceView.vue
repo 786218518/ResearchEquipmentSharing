@@ -158,7 +158,7 @@
         </div>
 
         <!-- Instrument Review Tab -->
-        <div v-if="activeTab === 'review'" class="tab-panel">
+        <div v-if="activeTab === 'review'" ref="reviewSectionRef" class="tab-panel">
           <div class="toolbar">
             <div class="status-filters">
               <button
@@ -167,7 +167,7 @@
                 type="button"
                 class="filter-pill"
                 :class="{ active: reviewFilter === opt.value }"
-                @click="reviewFilter = opt.value"
+                @click="selectReviewFilter(opt.value)"
               >
                 {{ opt.label }}
               </button>
@@ -179,21 +179,22 @@
             <AlertCircle :size="17" />
             <span>{{ instrumentsError }}</span>
           </div>
-          <EmptyState v-else-if="filteredInstruments.length === 0" title="当前筛选下无仪器记录" />
-          <div v-else class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>仪器名称 / 型号</th>
-                  <th>所属单位</th>
-                  <th>分类 / 校区</th>
-                  <th>运行状态</th>
-                  <th>审核状态</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="inst in filteredInstruments" :key="inst.id">
+          <EmptyState v-else-if="instruments.length === 0" title="当前筛选下无仪器记录" />
+          <template v-else>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>仪器名称 / 型号</th>
+                    <th>所属单位</th>
+                    <th>分类 / 校区</th>
+                    <th>运行状态</th>
+                    <th>审核状态</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="inst in instruments" :key="inst.id">
                   <td>
                     <div class="strong-cell">{{ inst.name }}</div>
                     <div class="sub-cell">{{ inst.model }}</div>
@@ -240,9 +241,19 @@
                     </div>
                   </td>
                 </tr>
-              </tbody>
-            </table>
-          </div>
+                </tbody>
+              </table>
+            </div>
+            <PaginationBar
+              :page="instPage"
+              :size="instSize"
+              :total="instTotal"
+              :total-pages="instTotalPages"
+              :loading="instrumentsLoading"
+              @update:page="onInstPageChange"
+              @update:size="onInstSizeChange"
+            />
+          </template>
         </div>
 
         <!-- Users Tab -->
@@ -412,7 +423,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, nextTick } from 'vue'
 import {
   RefreshCw,
   Microscope,
@@ -422,6 +433,8 @@ import {
   AlertCircle
 } from 'lucide-vue-next'
 import { statsApi, instrumentApi, bookingApi, userApi, newsApi, feedbackApi } from '@/api/services'
+import { DEFAULT_PAGE_SIZE, normalizePage, normalizePageSize } from '@/utils/pagination'
+import PaginationBar from '@/components/PaginationBar.vue'
 import {
   CATEGORY_MAP,
   INSTRUMENT_STATUS_MAP,
@@ -449,9 +462,16 @@ const stats = ref({
   topInstruments: []
 })
 
+const reviewSectionRef = ref(null)
 const instruments = ref([])
 const instrumentsLoading = ref(true)
 const instrumentsError = ref('')
+const instPage = ref(1)
+const instSize = ref(DEFAULT_PAGE_SIZE)
+const instTotal = ref(0)
+const instTotalPages = ref(0)
+const pendingInstrumentCount = ref(0)
+let instReqSeq = 0
 
 const bookings = ref([])
 
@@ -486,13 +506,7 @@ const reviewFilters = [
   { value: 'ALL', label: '全部' }
 ]
 
-const pendingInstrumentCount = computed(() => instruments.value.filter((i) => i.reviewStatus === 'PENDING').length)
 const unrepliedFeedbackCount = computed(() => feedbackList.value.filter((f) => !f.reply).length)
-
-const filteredInstruments = computed(() => {
-  if (reviewFilter.value === 'ALL') return instruments.value
-  return instruments.value.filter((i) => i.reviewStatus === reviewFilter.value)
-})
 
 const maxCategoryCount = computed(() =>
   Math.max(1, ...(stats.value.categories || []).map((c) => c.count || 0))
@@ -616,16 +630,63 @@ async function loadStats() {
   }
 }
 
-async function loadInstruments() {
+function selectReviewFilter(value) {
+  if (reviewFilter.value === value) return
+  reviewFilter.value = value
+  loadInstruments(1)
+}
+
+function onInstPageChange(nextPage) {
+  const normalized = normalizePage(nextPage)
+  if (normalized === instPage.value) return
+  loadInstruments(normalized)
+  nextTick(() => {
+    reviewSectionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  })
+}
+
+function onInstSizeChange(nextSize) {
+  const normalized = normalizePageSize(nextSize)
+  if (normalized === instSize.value) return
+  instSize.value = normalized
+  loadInstruments(1)
+}
+
+async function loadInstruments(targetPage = instPage.value) {
+  const reqSeq = ++instReqSeq
+  const reqPage = normalizePage(targetPage)
+  instPage.value = reqPage
   instrumentsLoading.value = true
   instrumentsError.value = ''
   try {
-    const data = await instrumentApi.manageList()
-    instruments.value = Array.isArray(data) ? data : []
+    const params = { page: reqPage, size: instSize.value }
+    if (reviewFilter.value !== 'ALL') {
+      params.reviewStatus = reviewFilter.value
+    }
+    const data = await instrumentApi.managePage(params)
+    if (reqSeq !== instReqSeq) return
+    const items = Array.isArray(data?.items) ? data.items : []
+    const resTotal = Math.max(0, Number(data?.total ?? items.length) || 0)
+    const resTotalPages = Math.max(0, Number(data?.totalPages ?? 0) || 0)
+    pendingInstrumentCount.value = Math.max(0, Number(data?.pendingCount ?? 0) || 0)
+    if (resTotalPages > 0 && reqPage > resTotalPages) {
+      await loadInstruments(resTotalPages)
+      return
+    }
+    if (resTotalPages === 0 && reqPage > 1) {
+      await loadInstruments(1)
+      return
+    }
+    instruments.value = items
+    instTotal.value = resTotal
+    instTotalPages.value = resTotalPages
   } catch (err) {
+    if (reqSeq !== instReqSeq) return
     instrumentsError.value = err.message
   } finally {
-    instrumentsLoading.value = false
+    if (reqSeq === instReqSeq) {
+      instrumentsLoading.value = false
+    }
   }
 }
 

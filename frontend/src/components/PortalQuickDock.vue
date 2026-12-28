@@ -1,5 +1,9 @@
 <template>
   <aside class="portal-dock" aria-label="快捷服务">
+    <button type="button" class="dock-item dock-assistant" aria-haspopup="dialog" @click="$emit('assistant')">
+      <BotMessageSquare :size="20" />
+      <span>仪器助手</span>
+    </button>
     <RouterLink to="/instruments" class="dock-item" title="预约服务">
       <CalendarCheck2 :size="18" />
       <span>预约</span>
@@ -20,7 +24,9 @@
 </template>
 
 <script setup>
-import { CalendarCheck2, FileDown, HelpCircle, ArrowUp } from 'lucide-vue-next'
+import { CalendarCheck2, FileDown, HelpCircle, ArrowUp, BotMessageSquare } from 'lucide-vue-next'
+
+defineEmits(['assistant'])
 
 function scrollTop() {
   window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -68,7 +74,24 @@ function scrollTop() {
   color: var(--brand-blue);
 }
 
+.dock-assistant,
+.dock-assistant:hover {
+  color: white;
+  background: var(--brand-primary-hover);
+  padding: 0;
+}
+
+.dock-assistant:hover {
+  background: var(--brand-navy);
+}
+
 @media (max-width: 1024px) {
+  .dock-item:not(.dock-assistant) {
+    display: none;
+  }
+}
+
+@media (max-width: 960px) {
   .portal-dock {
     display: none;
   }

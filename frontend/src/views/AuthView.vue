@@ -115,6 +115,7 @@ import AppLogo from '@/components/AppLogo.vue'
 import { useAuth } from '@/stores/auth'
 import { useToast } from '@/stores/toast'
 import { ROLE_MAP } from '@/constants/domain'
+import { getSafeRedirectPath } from '@/utils/url'
 
 const route = useRoute()
 const router = useRouter()
@@ -173,8 +174,8 @@ async function handleSubmit() {
       ? await auth.register(username, form.password, form.name.trim())
       : await auth.login(username, form.password)
     toast.success(isRegister.value ? '注册成功，已自动登录' : `欢迎回来，${user.name || user.username}`)
-    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : ''
-    if (redirect && redirect.startsWith('/')) {
+    const redirect = getSafeRedirectPath(route.query.redirect)
+    if (redirect) {
       router.replace(redirect)
     } else {
       router.replace(ROLE_MAP[user.role]?.home || '/')

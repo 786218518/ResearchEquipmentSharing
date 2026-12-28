@@ -55,7 +55,7 @@
               type="button"
               class="sort-tab"
               :class="{ active: sortBy === 'popular' }"
-              @click="sortBy = 'popular'"
+              @click="selectSort('popular')"
             >
               <span>热门</span>
               <ArrowUpDown :size="12" />
@@ -64,7 +64,7 @@
               type="button"
               class="sort-tab"
               :class="{ active: sortBy === 'latest' }"
-              @click="sortBy = 'latest'"
+              @click="selectSort('latest')"
             >
               <span>最新</span>
               <ArrowUpDown :size="12" />
@@ -73,7 +73,7 @@
               type="button"
               class="sort-tab"
               :class="{ active: sortBy === 'rating' }"
-              @click="sortBy = 'rating'"
+              @click="selectSort('rating')"
             >
               <span>评分</span>
               <ArrowUpDown :size="12" />
@@ -154,10 +154,10 @@
 
       <!-- Main two-column layout: 920 + 20 + 260 -->
       <div class="content-layout">
-        <main class="main-col">
+        <main ref="listTopRef" class="main-col">
           <div v-if="hasActiveFilters" class="active-bar">
             <span class="active-summary tabular">
-              共找到 <strong>{{ sortedInstruments.length }}</strong> 台符合条件的仪器
+              共找到 <strong>{{ total }}</strong> 台符合条件的仪器
             </span>
             <div class="active-chips">
               <span v-if="filters.q" class="chip">关键词：{{ filters.q }}</span>
@@ -178,7 +178,7 @@
             <span>{{ errorMsg }}</span>
           </div>
           <EmptyState
-            v-else-if="sortedInstruments.length === 0"
+            v-else-if="instruments.length === 0"
             title="未找到匹配的仪器"
             description="可以尝试放宽关键词、更换校区或清除指定可约日期后重试。"
           >
@@ -186,14 +186,25 @@
               <button type="button" class="btn btn-secondary" @click="resetFilters">清除所有筛选</button>
             </template>
           </EmptyState>
-          <div v-else class="instrument-rows">
-            <InstrumentCard
-              v-for="item in sortedInstruments"
-              :key="item.id"
-              :instrument="item"
-              :selected-date="filters.date"
+          <template v-else>
+            <div class="instrument-rows">
+              <InstrumentCard
+                v-for="item in instruments"
+                :key="item.id"
+                :instrument="item"
+                :selected-date="filters.date"
+              />
+            </div>
+            <PaginationBar
+              :page="page"
+              :size="size"
+              :total="total"
+              :total-pages="totalPages"
+              :loading="loading"
+              @update:page="onPageChange"
+              @update:size="onSizeChange"
             />
-          </div>
+          </template>
         </main>
 
         <!-- Right 260px Hot Instruments Sidebar -->
@@ -218,13 +229,21 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch, onMounted } from 'vue'
+import { ref, reactive, computed, watch, onMounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Search, SlidersHorizontal, AlertCircle, RotateCcw, ArrowUpDown } from 'lucide-vue-next'
 import { CATEGORIES, CAMPUSES, normalizeCategoryLabel } from '@/constants/domain'
 import { instrumentApi, unitApi, statsApi } from '@/api/services'
 import { getBeijingToday, getMaxBookingDate } from '@/utils/format'
+import {
+  DEFAULT_PAGE_SIZE,
+  DEFAULT_SORT,
+  normalizePage,
+  normalizePageSize,
+  normalizeSort
+} from '@/utils/pagination'
 import InstrumentCard from '@/components/InstrumentCard.vue'
+import PaginationBar from '@/components/PaginationBar.vue'
 import LoadingState from '@/components/LoadingState.vue'
 import EmptyState from '@/components/EmptyState.vue'
 
@@ -234,15 +253,31 @@ const router = useRouter()
 const today = getBeijingToday()
 const maxDate = getMaxBookingDate()
 
+const listTopRef = ref(null)
 const units = ref([])
 const instruments = ref([])
 const hotInstruments = ref([])
 const loading = ref(true)
 const errorMsg = ref('')
 const mobileFiltersOpen = ref(false)
-const sortBy = ref('popular')
+const sortBy = ref(DEFAULT_SORT)
+const page = ref(1)
+const size = ref(DEFAULT_PAGE_SIZE)
+const total = ref(0)
+const totalPages = ref(0)
+let listReqSeq = 0
 
 const filters = reactive({
+  q: '',
+  category: '',
+  unitId: '',
+  campus: '',
+  status: '',
+  date: ''
+})
+
+// Route-committed snapshot so unsubmitted search input never leaks into pagination/sort requests
+const appliedFilters = reactive({
   q: '',
   category: '',
   unitId: '',
@@ -268,41 +303,51 @@ const activeUnitName = computed(() => {
   return match ? match.name : filters.unitId
 })
 
-const sortedInstruments = computed(() => {
-  const list = [...instruments.value]
-  if (sortBy.value === 'popular') {
-    list.sort((a, b) => (b.bookingCount || 0) - (a.bookingCount || 0) || (a.id || 0) - (b.id || 0))
-  } else if (sortBy.value === 'latest') {
-    list.sort((a, b) => (b.id || 0) - (a.id || 0))
-  } else if (sortBy.value === 'rating') {
-    list.sort((a, b) => (b.rating || 0) - (a.rating || 0) || (b.reviewCount || 0) - (a.reviewCount || 0))
-  }
-  return list
-})
-
 function syncFiltersFromRoute() {
   const rawCategory = String(route.query.category || '').trim()
-  filters.q = String(route.query.q || '')
-  filters.category = rawCategory ? normalizeCategoryLabel(rawCategory) : ''
-  filters.unitId = String(route.query.unitId || '')
-  filters.campus = String(route.query.campus || '')
-  filters.status = String(route.query.status || '')
-  filters.date = String(route.query.date || '')
+  const next = {
+    q: String(route.query.q || ''),
+    category: rawCategory ? normalizeCategoryLabel(rawCategory) : '',
+    unitId: String(route.query.unitId || ''),
+    campus: String(route.query.campus || ''),
+    status: String(route.query.status || ''),
+    date: String(route.query.date || '')
+  }
+  Object.assign(filters, next)
+  Object.assign(appliedFilters, next)
+  sortBy.value = normalizeSort(route.query.sort)
+  page.value = normalizePage(route.query.page)
+  size.value = normalizePageSize(route.query.size)
 }
 
-function buildRouteQuery() {
+function buildRouteQuery(overrides = {}, source = appliedFilters) {
   const query = {}
-  if (filters.q.trim()) query.q = filters.q.trim()
-  if (filters.category) query.category = filters.category
-  if (filters.unitId) query.unitId = filters.unitId
-  if (filters.campus) query.campus = filters.campus
-  if (filters.status) query.status = filters.status
-  if (filters.date) query.date = filters.date
+  if (source.q.trim()) query.q = source.q.trim()
+  if (source.category) query.category = source.category
+  if (source.unitId) query.unitId = source.unitId
+  if (source.campus) query.campus = source.campus
+  if (source.status) query.status = source.status
+  if (source.date) query.date = source.date
+  const nextSort = normalizeSort(overrides.sort ?? sortBy.value)
+  const nextSize = normalizePageSize(overrides.size ?? size.value)
+  const nextPage = normalizePage(overrides.page ?? page.value)
+  if (nextSort !== DEFAULT_SORT) query.sort = nextSort
+  if (nextSize !== DEFAULT_PAGE_SIZE) query.size = String(nextSize)
+  if (nextPage > 1) query.page = String(nextPage)
   return query
 }
 
 function applyFilters() {
-  router.replace({ path: '/instruments', query: buildRouteQuery() })
+  page.value = 1
+  Object.assign(appliedFilters, {
+    q: filters.q.trim(),
+    category: filters.category,
+    unitId: filters.unitId,
+    campus: filters.campus,
+    status: filters.status,
+    date: filters.date
+  })
+  router.replace({ path: '/instruments', query: buildRouteQuery({ page: 1 }, appliedFilters) })
 }
 
 function selectCategory(label) {
@@ -310,35 +355,87 @@ function selectCategory(label) {
   applyFilters()
 }
 
+function selectSort(nextSort) {
+  const normalized = normalizeSort(nextSort)
+  if (sortBy.value === normalized) return
+  sortBy.value = normalized
+  page.value = 1
+  router.replace({ path: '/instruments', query: buildRouteQuery({ sort: normalized, page: 1 }) })
+}
+
+function onPageChange(nextPage) {
+  const normalized = normalizePage(nextPage)
+  if (normalized === page.value) return
+  page.value = normalized
+  router.push({ path: '/instruments', query: buildRouteQuery({ page: normalized }) })
+  nextTick(() => {
+    listTopRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  })
+}
+
+function onSizeChange(nextSize) {
+  const normalized = normalizePageSize(nextSize)
+  if (normalized === size.value) return
+  size.value = normalized
+  page.value = 1
+  router.replace({ path: '/instruments', query: buildRouteQuery({ size: normalized, page: 1 }) })
+}
+
 function resetFilters() {
-  filters.q = ''
-  filters.category = ''
-  filters.unitId = ''
-  filters.campus = ''
-  filters.status = ''
-  filters.date = ''
-  sortBy.value = 'popular'
+  const empty = { q: '', category: '', unitId: '', campus: '', status: '', date: '' }
+  Object.assign(filters, empty)
+  Object.assign(appliedFilters, empty)
+  sortBy.value = DEFAULT_SORT
+  page.value = 1
+  size.value = DEFAULT_PAGE_SIZE
   router.replace({ path: '/instruments' })
 }
 
 async function fetchInstruments() {
+  const reqSeq = ++listReqSeq
+  const reqPage = page.value
+  const reqSize = size.value
   loading.value = true
   errorMsg.value = ''
   try {
-    const data = await instrumentApi.list({
-      q: filters.q,
-      category: filters.category,
-      unitId: filters.unitId,
-      campus: filters.campus,
-      status: filters.status,
-      date: filters.date
+    const data = await instrumentApi.page({
+      q: appliedFilters.q,
+      category: appliedFilters.category,
+      unitId: appliedFilters.unitId,
+      campus: appliedFilters.campus,
+      status: appliedFilters.status,
+      date: appliedFilters.date,
+      sort: sortBy.value,
+      page: reqPage,
+      size: reqSize
     })
-    instruments.value = Array.isArray(data) ? data : []
+    if (reqSeq !== listReqSeq) return
+    const items = Array.isArray(data?.items) ? data.items : []
+    const resTotal = Math.max(0, Number(data?.total ?? items.length) || 0)
+    const resTotalPages = Math.max(0, Number(data?.totalPages ?? 0) || 0)
+    if (resTotalPages > 0 && reqPage > resTotalPages) {
+      page.value = resTotalPages
+      router.replace({ path: '/instruments', query: buildRouteQuery({ page: resTotalPages }) })
+      return
+    }
+    if (resTotalPages === 0 && reqPage > 1) {
+      page.value = 1
+      router.replace({ path: '/instruments', query: buildRouteQuery({ page: 1 }) })
+      return
+    }
+    instruments.value = items
+    total.value = resTotal
+    totalPages.value = resTotalPages
   } catch (err) {
+    if (reqSeq !== listReqSeq) return
     errorMsg.value = err.message
     instruments.value = []
+    total.value = 0
+    totalPages.value = 0
   } finally {
-    loading.value = false
+    if (reqSeq === listReqSeq) {
+      loading.value = false
+    }
   }
 }
 

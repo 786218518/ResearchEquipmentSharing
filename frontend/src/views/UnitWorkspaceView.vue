@@ -21,7 +21,7 @@
         <div class="kpi-card">
           <div>
             <div class="kpi-label">本单位仪器</div>
-            <div class="kpi-value">{{ instruments.length }}</div>
+            <div class="kpi-value">{{ instTotal }}</div>
           </div>
           <div class="kpi-icon"><Microscope :size="20" /></div>
         </div>
@@ -57,7 +57,7 @@
             @click="activeTab = 'instruments'"
           >
             <span>设备管理</span>
-            <span class="tab-count">{{ instruments.length }}</span>
+            <span class="tab-count">{{ instTotal }}</span>
           </button>
           <button
             type="button"
@@ -80,10 +80,10 @@
         </div>
 
         <!-- Instruments Tab -->
-        <div v-if="activeTab === 'instruments'" class="tab-panel">
+        <div v-if="activeTab === 'instruments'" ref="instSectionRef" class="tab-panel">
           <div class="toolbar">
             <span class="toolbar-note">编辑已录入仪器资料后将重新进入待审核状态。</span>
-            <button type="button" class="btn btn-secondary btn-sm" @click="loadInstruments">刷新列表</button>
+            <button type="button" class="btn btn-secondary btn-sm" @click="loadInstruments(instPage)">刷新列表</button>
           </div>
 
           <LoadingState v-if="instrumentsLoading" text="正在加载本单位仪器..." />
@@ -155,6 +155,16 @@
               </tbody>
             </table>
           </div>
+          <PaginationBar
+            v-if="!instrumentsLoading && !instrumentsError && instTotal > 0"
+            :page="instPage"
+            :size="instSize"
+            :total="instTotal"
+            :total-pages="instTotalPages"
+            :loading="instrumentsLoading"
+            @update:page="onInstPageChange"
+            @update:size="onInstSizeChange"
+          />
         </div>
 
         <!-- Bookings Tab -->
@@ -403,9 +413,11 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, nextTick } from 'vue'
 import { Plus, Microscope, CheckCircle2, Clock, ClipboardCheck, AlertCircle } from 'lucide-vue-next'
 import { instrumentApi, bookingApi, feedbackApi } from '@/api/services'
+import { DEFAULT_PAGE_SIZE, normalizePage, normalizePageSize } from '@/utils/pagination'
+import PaginationBar from '@/components/PaginationBar.vue'
 import {
   CATEGORIES,
   CATEGORY_MAP,
@@ -432,9 +444,16 @@ const toast = useToast()
 const activeTab = ref('instruments')
 const bookingFilter = ref('PENDING')
 
+const instSectionRef = ref(null)
 const instruments = ref([])
 const instrumentsLoading = ref(true)
 const instrumentsError = ref('')
+const instPage = ref(1)
+const instSize = ref(DEFAULT_PAGE_SIZE)
+const instTotal = ref(0)
+const instTotalPages = ref(0)
+const approvedInstrumentCount = ref(0)
+let instReqSeq = 0
 
 const bookings = ref([])
 const bookingsLoading = ref(true)
@@ -479,7 +498,6 @@ const bookingFilters = [
   { value: 'ALL', label: '全部' }
 ]
 
-const approvedInstrumentCount = computed(() => instruments.value.filter((i) => i.reviewStatus === 'APPROVED').length)
 const pendingBookingCount = computed(() => bookings.value.filter((b) => b.status === 'PENDING').length)
 const completedBookingCount = computed(() => bookings.value.filter((b) => b.status === 'COMPLETED').length)
 
@@ -562,12 +580,14 @@ async function saveInstrument() {
     if (editingId.value) {
       await instrumentApi.update(editingId.value, payload)
       toast.success('仪器信息已更新，已重新提交审核')
+      formOpen.value = false
+      await loadInstruments(instPage.value)
     } else {
       await instrumentApi.create(payload)
       toast.success('仪器已填报，等待主管部门审核')
+      formOpen.value = false
+      await loadInstruments(1)
     }
-    formOpen.value = false
-    await loadInstruments()
   } catch (err) {
     formError.value = err.message
   } finally {
@@ -655,16 +675,53 @@ async function submitFeedback() {
   }
 }
 
-async function loadInstruments() {
+function onInstPageChange(nextPage) {
+  const normalized = normalizePage(nextPage)
+  if (normalized === instPage.value) return
+  loadInstruments(normalized)
+  nextTick(() => {
+    instSectionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  })
+}
+
+function onInstSizeChange(nextSize) {
+  const normalized = normalizePageSize(nextSize)
+  if (normalized === instSize.value) return
+  instSize.value = normalized
+  loadInstruments(1)
+}
+
+async function loadInstruments(targetPage = instPage.value) {
+  const reqSeq = ++instReqSeq
+  const reqPage = normalizePage(targetPage)
+  instPage.value = reqPage
   instrumentsLoading.value = true
   instrumentsError.value = ''
   try {
-    const data = await instrumentApi.manageList()
-    instruments.value = Array.isArray(data) ? data : []
+    const data = await instrumentApi.managePage({ page: reqPage, size: instSize.value })
+    if (reqSeq !== instReqSeq) return
+    const items = Array.isArray(data?.items) ? data.items : []
+    const resTotal = Math.max(0, Number(data?.total ?? items.length) || 0)
+    const resTotalPages = Math.max(0, Number(data?.totalPages ?? 0) || 0)
+    approvedInstrumentCount.value = Math.max(0, Number(data?.approvedCount ?? 0) || 0)
+    if (resTotalPages > 0 && reqPage > resTotalPages) {
+      await loadInstruments(resTotalPages)
+      return
+    }
+    if (resTotalPages === 0 && reqPage > 1) {
+      await loadInstruments(1)
+      return
+    }
+    instruments.value = items
+    instTotal.value = resTotal
+    instTotalPages.value = resTotalPages
   } catch (err) {
+    if (reqSeq !== instReqSeq) return
     instrumentsError.value = err.message
   } finally {
-    instrumentsLoading.value = false
+    if (reqSeq === instReqSeq) {
+      instrumentsLoading.value = false
+    }
   }
 }
 

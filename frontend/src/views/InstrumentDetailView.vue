@@ -769,6 +769,9 @@ async function loadDetail() {
     instrument.value = null
   } finally {
     loading.value = false
+    if (route.query.focus === 'schedule' && route.query.tab === 'booking') {
+      await jumpToBookingTab()
+    }
   }
 }
 
@@ -827,12 +830,11 @@ function loadSidebarData() {
     })
 
   instrumentApi
-    .list()
+    .page({ sort: 'rating', page: 1, size: 5 })
     .then((data) => {
-      const list = Array.isArray(data) ? data : []
-      ratedList.value = [...list]
-        .filter((it) => Number(it.reviewCount) > 0)
-        .sort((a, b) => (b.rating || 0) - (a.rating || 0) || (b.reviewCount || 0) - (a.reviewCount || 0))
+      const list = Array.isArray(data?.items) ? data.items : []
+      ratedList.value = list
+        .filter((it) => Number(it.reviewCount) > 0 && Number(it.rating) > 0)
         .slice(0, 5)
         .map((it) => ({ id: it.id, name: it.name, meta: `${Number(it.rating).toFixed(1)}分` }))
     })

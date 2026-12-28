@@ -197,6 +197,26 @@ public final class Dtos {
     public record TopInstrumentDto(Long id, String name, long count) {
     }
 
+    public record PageResponse<T>(
+            List<T> items,
+            int page,
+            int size,
+            long total,
+            int totalPages
+    ) {
+    }
+
+    public record ManageInstrumentPageResponse(
+            List<InstrumentDto> items,
+            int page,
+            int size,
+            long total,
+            int totalPages,
+            long pendingCount,
+            long approvedCount
+    ) {
+    }
+
     public record StatsDto(
             long instrumentCount,
             long unitCount,
