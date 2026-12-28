@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview --port 4173",
-    "test": "node --test tests/contract.test.mjs"
+    "test": "node --test tests/contract.test.mjs tests/pagination.test.mjs"
   },
   "dependencies": {
     "echarts": "^6.1.0",

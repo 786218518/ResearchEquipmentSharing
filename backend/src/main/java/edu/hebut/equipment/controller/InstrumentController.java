@@ -4,6 +4,8 @@ import edu.hebut.equipment.config.AuthContext;
 import edu.hebut.equipment.model.Constants;
 import edu.hebut.equipment.model.Dtos.InstrumentDto;
 import edu.hebut.equipment.model.Dtos.InstrumentRequest;
+import edu.hebut.equipment.model.Dtos.ManageInstrumentPageResponse;
+import edu.hebut.equipment.model.Dtos.PageResponse;
 import edu.hebut.equipment.model.Dtos.RatingDto;
 import edu.hebut.equipment.model.Dtos.ReviewRequest;
 import edu.hebut.equipment.model.Dtos.SlotDto;
@@ -50,6 +52,21 @@ public class InstrumentController {
         return instrumentService.listPublic(q, category, unitId, campus, date, status);
     }
 
+    @GetMapping("/instruments/page")
+    public PageResponse<InstrumentDto> listPublicPage(
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String category,
+            @RequestParam(required = false) Long unitId,
+            @RequestParam(required = false) String campus,
+            @RequestParam(required = false) String date,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size
+    ) {
+        return instrumentService.listPublicPage(q, category, unitId, campus, date, status, sort, page, size);
+    }
+
     @GetMapping("/instruments/{id}")
     public InstrumentDto getById(HttpServletRequest request, @PathVariable Long id) {
         return instrumentService.getById(id, AuthContext.getUser(request));
@@ -59,6 +76,17 @@ public class InstrumentController {
     public List<InstrumentDto> listManage(HttpServletRequest request) {
         UserDto user = AuthContext.requireRole(request, Constants.ROLE_UNIT, Constants.ROLE_ADMIN);
         return instrumentService.listManage(user);
+    }
+
+    @GetMapping("/manage/instruments/page")
+    public ManageInstrumentPageResponse listManagePage(
+            HttpServletRequest request,
+            @RequestParam(required = false) String reviewStatus,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size
+    ) {
+        UserDto user = AuthContext.requireRole(request, Constants.ROLE_UNIT, Constants.ROLE_ADMIN);
+        return instrumentService.listManagePage(user, reviewStatus, page, size);
     }
 
     @PostMapping("/instruments")

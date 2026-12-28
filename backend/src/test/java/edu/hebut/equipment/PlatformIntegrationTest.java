@@ -288,6 +288,18 @@ class PlatformIntegrationTest {
                         ))))
                 .andExpect(status().isBadRequest());
 
+        // Blank purpose rejected with 400
+        mockMvc.perform(post("/api/bookings")
+                        .header("Authorization", "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "instrumentId", 1,
+                                "date", day29.toString(),
+                                "start", "10:00",
+                                "purpose", "   "
+                        ))))
+                .andExpect(status().isBadRequest());
+
         // +29 booking succeeds (30th day inclusive)
         MvcResult day29Booking = mockMvc.perform(post("/api/bookings")
                         .header("Authorization", "Bearer " + userToken)
@@ -357,6 +369,20 @@ class PlatformIntegrationTest {
                         .header("Authorization", "Bearer " + userToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        // Slots endpoint immediately reflects the released 10:00 slot as available again
+        MvcResult afterCancelSlotsRes = mockMvc.perform(get("/api/instruments/1/slots").param("date", date.toString()))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode afterCancelSlots = objectMapper.readTree(afterCancelSlotsRes.getResponse().getContentAsString());
+        boolean released = false;
+        for (JsonNode s : afterCancelSlots) {
+            if ("10:00".equals(s.get("start").asText())) {
+                released = s.get("available").asBoolean();
+                break;
+            }
+        }
+        assertThat(released).isTrue();
 
         // Reviewing a cancelled booking is rejected (atomic state guard)
         mockMvc.perform(post("/api/bookings/" + bookingId + "/review")

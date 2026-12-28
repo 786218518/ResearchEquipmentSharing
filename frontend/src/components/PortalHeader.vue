@@ -24,6 +24,10 @@
         </nav>
 
         <div class="portal-capsules">
+          <button type="button" class="mobile-assistant" aria-label="仪器助手" aria-haspopup="dialog"
+            @click="mobileOpen = false; $emit('assistant')">
+            <BotMessageSquare :size="18" />助手
+          </button>
           <button
             type="button"
             class="capsule-btn"
@@ -109,11 +113,13 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Search, User, LogOut, Menu, X } from 'lucide-vue-next'
+import { Search, User, LogOut, Menu, X, BotMessageSquare } from 'lucide-vue-next'
 import PortalLogo from './PortalLogo.vue'
 import PortalSearchModal from './PortalSearchModal.vue'
 import { useAuth } from '@/stores/auth'
 import { useToast } from '@/stores/toast'
+
+defineEmits(['assistant'])
 
 const auth = useAuth()
 const toast = useToast()
@@ -398,7 +404,23 @@ async function handleLogout() {
   }
 }
 
+.mobile-assistant {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 9px;
+  border: 1px solid #ffffff66;
+  border-radius: 5px;
+  color: white;
+  background: var(--brand-primary-hover);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
 @media (max-width: 960px) {
+  .mobile-assistant {
+    display: inline-flex;
+  }
   .portal-header-inner {
     height: 62px;
     gap: 10px;
